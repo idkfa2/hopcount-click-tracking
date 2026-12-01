@@ -31,6 +31,11 @@ function octk_handle_export_csv(): void {
 	}
 
 	$request = octk_report_request();
+	if ( 'source' === $request['group'] && ! OCTK_Reporting::sources_ready() ) {
+		// A traffic-source export was asked for and cannot be made: say so.
+		// Never answer with a link export under another name.
+		wp_die( esc_html__( 'The traffic-source table is unavailable.', 'hopcount-click-tracking' ), '', 503 );
+	}
 	if ( '' !== $request['search_error'] ) {
 		// Before any CSV header: a rejected search must never export
 		// unfiltered rows.
@@ -63,8 +68,11 @@ function octk_handle_export_csv(): void {
  * columns differ from the link export.
  */
 function octk_export_filename( array $request ): string {
-	$format = ( 'page' === ( $request['group'] ?? 'link' ) ) ? 'clicks-by-page_%s_%s.csv' : 'clicks_%s_%s.csv';
-	return sprintf( $format, $request['from'], $request['to'] );
+	$formats = array(
+		'page'   => 'clicks-by-page_%s_%s.csv',
+		'source' => 'clicks-by-source_%s_%s.csv',
+	);
+	return sprintf( $formats[ $request['group'] ?? 'link' ] ?? 'clicks_%s_%s.csv', $request['from'], $request['to'] );
 }
 
 /**
@@ -76,7 +84,7 @@ function octk_export_csv_stream( array $args ): void {
 	$selected = octk_export_select( $args );
 	if ( is_wp_error( $selected ) ) {
 		$out = fopen( 'php://output', 'w' );
-		octk_export_csv_header( $out, 'page' === ( $args['group'] ?? 'link' ) );
+		octk_export_csv_header( $out, (string) ( $args['group'] ?? 'link' ) );
 		octk_csv_row( $out, array( __( '(export aborted: report query failed)', 'hopcount-click-tracking' ) ) );
 		return;
 	}
@@ -116,7 +124,7 @@ function octk_export_select( array $args, array $options = array() ) {
 	$max_rows    = OCTK_EXPORT_BATCH * OCTK_EXPORT_MAX_BATCHES;
 	$open_spool  = $options['open_spool'] ?? static fn() => fopen( 'php://temp/maxmemory:' . ( 2 * MB_IN_BYTES ), 'w+' ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen -- in-memory/temp spool, not a site file.
 	$after_batch = $options['after_batch'] ?? null;
-	$by_page     = 'page' === ( $args['group'] ?? 'link' );
+	$group       = (string) ( $args['group'] ?? 'link' );
 
 	$spool = $open_spool();
 	if ( ! is_resource( $spool ) ) {
@@ -137,9 +145,13 @@ function octk_export_select( array $args, array $options = array() ) {
 				break;
 			}
 			foreach ( $rows as $row ) {
-				$record = $by_page
-					? array( $row->source_id, $row->source_url, $row->links, $row->clicks, $row->last_bucket )
-					: array( $row->source_id, $row->source_url, $row->destination_host, $row->destination_url, $row->label ?? '', $row->clicks, $row->last_bucket );
+				if ( 'page' === $group ) {
+					$record = array( $row->source_id, $row->source_url, $row->links, $row->clicks, $row->last_bucket );
+				} elseif ( 'source' === $group ) {
+					$record = array( $row->source_id, $row->source_url, $row->destination_host, $row->destination_url, $row->label ?? '', $row->channel, $row->campaign, $row->entry_id, $row->clicks, $row->last_bucket );
+				} else {
+					$record = array( $row->source_id, $row->source_url, $row->destination_host, $row->destination_url, $row->label ?? '', $row->clicks, $row->last_bucket );
+				}
 				if ( ! fputcsv( $spool, array_map( 'strval', $record ), ',', '"', '' ) ) {
 					octk_log( 'CSV export: spool write failed (temp directory full or not writable?)' );
 					$error = new WP_Error( 'octk_export_spool', 'spool write failed' );
@@ -208,11 +220,13 @@ function octk_export_begin_snapshot(): bool {
  * @param array $selected Result of octk_export_select().
  */
 function octk_export_csv_write( array $args, array $selected ): void {
-	$spool   = $selected['spool'];
-	$by_page = 'page' === ( $args['group'] ?? 'link' );
+	$spool     = $selected['spool'];
+	$group     = (string) ( $args['group'] ?? 'link' );
+	$by_page   = 'page' === $group;
+	$by_source = 'source' === $group;
 	try {
 		$out = fopen( 'php://output', 'w' );
-		octk_export_csv_header( $out, $by_page );
+		octk_export_csv_header( $out, $group );
 		$site_tz = wp_timezone();
 
 		rewind( $spool );
@@ -230,7 +244,11 @@ function octk_export_csv_write( array $args, array $selected ): void {
 			}
 
 			if ( function_exists( '_prime_post_caches' ) ) {
-				_prime_post_caches( array_unique( array_map( static fn( $r ) => (int) $r[0], $records ) ), false, false );
+				$post_ids = array_map( static fn( $r ) => (int) $r[0], $records );
+				if ( $by_source ) {
+					$post_ids = array_merge( $post_ids, array_map( static fn( $r ) => (int) $r[7], $records ) );
+				}
+				_prime_post_caches( array_values( array_filter( array_unique( $post_ids ) ) ), false, false );
 			}
 
 			foreach ( $records as $record ) {
@@ -244,7 +262,7 @@ function octk_export_csv_write( array $args, array $selected ): void {
 				$title      = html_entity_decode( $title, ENT_QUOTES | ENT_HTML5, 'UTF-8' );
 				$source_url = $post ? get_permalink( $post ) : $record[1];
 
-				$last_utc  = $by_page ? $record[4] : $record[6];
+				$last_utc  = $by_page ? $record[4] : ( $by_source ? $record[9] : $record[6] );
 				$last_site = '';
 				$bucket    = DateTimeImmutable::createFromFormat( 'Y-m-d H:i:s', $last_utc, new DateTimeZone( 'UTC' ) );
 				if ( false !== $bucket ) {
@@ -253,6 +271,37 @@ function octk_export_csv_write( array $args, array $selected ): void {
 
 				if ( $by_page ) {
 					octk_csv_row( $out, array( $source_id, $title, $source_url, (int) $record[2], (int) $record[3], $last_utc, $last_site ) );
+					continue;
+				}
+				if ( $by_source ) {
+					// $record: source_id, source_url, destination_host, destination_url,
+					// label, channel, campaign, entry_id, clicks, last_bucket.
+					$channel     = octk_channel_slug( (int) $record[5] );
+					$entry_id    = (int) $record[7];
+					$entry_title = '';
+					$entry_url   = '';
+					if ( $entry_id > 0 ) {
+						$entry_post = get_post( $entry_id );
+						/* translators: %d: post ID. */
+						$entry_title = $entry_post ? html_entity_decode( get_the_title( $entry_post ), ENT_QUOTES | ENT_HTML5, 'UTF-8' ) : sprintf( __( '(deleted post #%d)', 'hopcount-click-tracking' ), $entry_id );
+						$entry_url   = $entry_post ? (string) get_permalink( $entry_post ) : '';
+					}
+					octk_csv_row( $out, array(
+						$source_id,
+						$title,
+						$source_url,
+						$record[2],
+						$record[3],
+						$record[4],
+						$channel,
+						$record[6],
+						'unattributed' === $channel ? '' : $entry_id,
+						$entry_title,
+						$entry_url,
+						(int) $record[8],
+						$last_utc,
+						$last_site,
+					) );
 					continue;
 				}
 				// $record: source_id, source_url, destination_host, destination_url, label, clicks, last_bucket.
@@ -273,11 +322,37 @@ function octk_export_csv_write( array $args, array $selected ): void {
  * UTF-8 BOM plus the column header row. Machine-readable column
  * identifiers: deliberately NOT translated.
  */
-function octk_export_csv_header( $out, bool $by_page ): void {
+function octk_export_csv_header( $out, $group ): void {
+	// Callers before 1.4.0 passed a bool: true = by page.
+	if ( is_bool( $group ) ) {
+		$group = $group ? 'page' : 'link';
+	}
 	// UTF-8 BOM so Excel detects the encoding.
 	fwrite( $out, "\xEF\xBB\xBF" ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite -- streaming to php://output, not the filesystem.
 
-	if ( $by_page ) {
+	if ( 'source' === $group ) {
+		// Traffic-source export (1.4.0). "clicked_on" is the page the link is
+		// on (source_post_id in the other exports); "entry" is the page the
+		// visit arrived on. channel is a slug, or "unattributed".
+		octk_csv_row( $out, array(
+			'clicked_on_post_id',
+			'clicked_on_title',
+			'clicked_on_url',
+			'destination_host',
+			'destination_url',
+			'label',
+			'channel',
+			'campaign',
+			'entry_post_id',
+			'entry_title',
+			'entry_url',
+			'clicks',
+			'last_activity_utc',
+			'last_activity_site_tz',
+		) );
+		return;
+	}
+	if ( 'page' === $group ) {
 		octk_csv_row( $out, array(
 			'source_post_id',
 			'source_title',

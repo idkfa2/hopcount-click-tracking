@@ -9,7 +9,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-const OCTK_SCHEMA_VERSION = 3;
+const OCTK_SCHEMA_VERSION = 4;
 
 function octk_table_links(): string {
 	global $wpdb;
@@ -234,6 +234,14 @@ function octk_adopt_legacy(): bool {
  * migration is retried on the next load instead of being skipped forever.
  */
 function octk_migrate(): void {
+	// Traffic-sources default (1.4.0): decided before adoption or any DDL,
+	// while "fresh install" can still be told from "existing". Not persisted
+	// means not decided, so nothing advances until it is.
+	if ( ! octk_sources_default_decide() ) {
+		octk_log( 'could not persist the traffic-sources default; migrations wait' );
+		return;
+	}
+
 	if ( octk_adoption_pending() && ! octk_adopt_legacy() ) {
 		return; // Never let the fresh path create empty tables over legacy data.
 	}
@@ -247,6 +255,7 @@ function octk_migrate(): void {
 		1 => 'octk_migration_1',
 		2 => 'octk_migration_2',
 		3 => 'octk_migration_3',
+		4 => 'octk_migration_4',
 	);
 	// Test seam: lets fixtures exercise the failure path without mocking $wpdb.
 	$migrations = apply_filters( 'octk_migrations', $migrations );

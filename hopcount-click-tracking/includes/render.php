@@ -69,6 +69,9 @@ function octk_filter_content( $content ) {
 		}
 
 		$tokens = OCTK_Registry::tokens_for( 'post', $source_id, array_values( $destinations ) );
+		if ( OCTK_Registry::take_failure() ) {
+			octk_registration_failed();
+		}
 		if ( empty( $tokens ) ) {
 			return $content; // Fail-soft: registration unavailable, render unchanged.
 		}
@@ -96,6 +99,28 @@ function octk_filter_content( $content ) {
 }
 
 /**
+ * A query failure left links on this render without tokens (1.4.0). Count it
+ * for the Status screen (visible without WP_DEBUG) and ask page caches not
+ * to store this response, so the next view retries instead of serving a page
+ * whose clicks go uncounted. DONOTCACHEPAGE is honoured by WP Rocket, WP
+ * Super Cache, W3 Total Cache and LiteSpeed Cache. A CDN that caches HTML
+ * (Cloudflare APO and the like) goes by the response headers instead: those
+ * are sent too while they still can be, which is the usual case when a page
+ * cache buffers the output.
+ */
+function octk_registration_failed(): void {
+	octk_counter_bump( 'registration' );
+	if ( ! defined( 'DONOTCACHEPAGE' ) ) {
+		define( 'DONOTCACHEPAGE', true ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedConstantFound -- page-cache convention (WP Rocket, W3TC, LiteSpeed).
+	}
+	if ( ! headers_sent() ) {
+		nocache_headers();
+		header( 'Cache-Control: no-store, private, max-age=0' );
+	}
+	do_action( 'octk_registration_failed' );
+}
+
+/**
  * Enqueue-only role exclusion (scope §9, decision 9): excluded logged-in users
  * simply never receive the listener. There is no endpoint-side backstop.
  */
@@ -116,20 +141,61 @@ function octk_enqueue_listener(): void {
 		return;
 	}
 
-	// defer is acceptable; delay-until-interaction is not (scope §10).
+	// Traffic sources (1.4.0): the detection lives in its own script, loaded
+	// only when a mode is on, so sites with the feature off keep the small
+	// listener. As a dependency it is printed, and runs, before the listener.
+	$source_config = octk_sources_listener_config();
+	$deps          = array();
+	if ( ! empty( $source_config ) ) {
+		wp_enqueue_script(
+			'octk-sources',
+			plugins_url( 'js/sources.js', OCTK_PLUGIN_FILE ),
+			array(),
+			OCTK_VERSION,
+			array(
+				'in_footer' => true,
+				'strategy'  => 'defer',
+			)
+		);
+		$deps[] = 'octk-sources';
+	}
+
+	// defer is acceptable; delay-until-interaction is not (scope §10): see
+	// octk_exclude_from_delay_js() below.
 	wp_enqueue_script(
 		'octk-listener',
 		plugins_url( 'js/listener.js', OCTK_PLUGIN_FILE ),
-		array(),
+		$deps,
 		OCTK_VERSION,
 		array(
 			'in_footer' => true,
 			'strategy'  => 'defer',
 		)
 	);
+	// Attached to whichever of the two scripts is printed first, so the
+	// config is defined before either runs.
 	wp_add_inline_script(
-		'octk-listener',
-		'window.octkConfig = ' . wp_json_encode( array( 'endpoint' => rest_url( 'octk/v1/click' ) ) ) . ';',
+		empty( $deps ) ? 'octk-listener' : 'octk-sources',
+		'window.octkConfig = ' . wp_json_encode( array_merge( array( 'endpoint' => rest_url( 'octk/v1/click' ) ), $source_config ) ) . ';',
 		'before'
 	);
+}
+
+/**
+ * Keep the plugin's scripts and their inline config out of WP Rocket's
+ * "Delay JavaScript execution" (1.4.0). A delayed listener only starts at the
+ * visitor's first interaction, which can be the very click to be counted,
+ * and the traffic source is worked out when the script loads. Other
+ * optimisers need the same exclusion set by hand (see the readme FAQ).
+ *
+ * @param mixed $exclusions Patterns matched against script tags.
+ */
+add_filter( 'rocket_delay_js_exclusions', 'octk_exclude_from_delay_js' );
+function octk_exclude_from_delay_js( $exclusions ) {
+	if ( ! is_array( $exclusions ) ) {
+		$exclusions = array();
+	}
+	$exclusions[] = 'hopcount-click-tracking/js/';
+	$exclusions[] = 'octkConfig';
+	return $exclusions;
 }

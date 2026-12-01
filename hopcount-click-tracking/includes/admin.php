@@ -148,7 +148,7 @@ function octk_report_request(): array {
 			list( $from, $to ) = array( $to, $from );
 		}
 		// Bound the custom range to retained data.
-		$min = $today->modify( '-' . octk_retention_months() . ' months' );
+		$min = octk_retention_first_day( $today );
 		if ( $from < $min ) {
 			$from = $min;
 		}
@@ -172,7 +172,17 @@ function octk_report_request(): array {
 	}
 	$search_in = sanitize_key( wp_unslash( $_GET['search_in'] ?? '' ) );
 	$search_in = in_array( $search_in, array( 'source', 'destination' ), true ) ? $search_in : 'all';
-	$group     = ( 'page' === sanitize_key( wp_unslash( $_GET['group'] ?? '' ) ) ) ? 'page' : 'link';
+	$group     = sanitize_key( wp_unslash( $_GET['group'] ?? '' ) );
+	$group     = in_array( $group, array( 'page', 'source' ), true ) ? $group : 'link';
+	// Traffic-source view filters (1.4.0); ignored by the other groupings.
+	$channel  = '';
+	$campaign = '';
+	if ( 'source' === $group ) {
+		$channel  = sanitize_key( wp_unslash( $_GET['channel'] ?? '' ) );
+		$channel  = ( isset( OCTK_CHANNELS[ $channel ] ) || 'unattributed' === $channel ) ? $channel : '';
+		$campaign = strtolower( sanitize_text_field( wp_unslash( $_GET['campaign'] ?? '' ) ) );
+		$campaign = ( 1 === preg_match( OCTK_CAMPAIGN_RE, $campaign ) ) ? $campaign : '';
+	}
 	$source_id = max( 0, (int) ( $_GET['source_id'] ?? 0 ) );
 
 	$source_ids         = ( $source_id > 0 ) ? array( $source_id ) : null;
@@ -218,6 +228,8 @@ function octk_report_request(): array {
 		'destination_search' => $destination_search,
 		'all_search'         => $all_search,
 		'group'              => $group,
+		'channel'            => $channel,
+		'campaign'           => $campaign,
 		'orderby'            => sanitize_key( $_GET['orderby'] ?? 'clicks' ),
 		'order'              => sanitize_key( $_GET['order'] ?? 'desc' ),
 		'page'               => max( 1, (int) ( $_GET['paged'] ?? 1 ) ),
@@ -236,7 +248,46 @@ function octk_report_request(): array {
 		'group'        => $group,
 		'source_id'    => $source_id,
 		'capped'       => $capped,
+		'channel'      => $channel,
+		'campaign'     => $campaign,
 	);
+}
+
+/**
+ * A Report URL carrying the current filters with some changed (1.4.0).
+ * Every value is percent-encoded here because add_query_arg() does not
+ * encode: without this a search containing "&", "#", "+" or "%XX" (any
+ * pasted affiliate URL) arrived altered at the next screen or in the CSV.
+ * $_GET is slashed by WordPress, so it is unslashed first.
+ *
+ * @param array<string, string|int|false> $changes Keys to set; false removes a key.
+ * @param string                          $base    Target URL; the Report screen by default.
+ * @return string Unescaped URL; callers esc_url() it.
+ */
+function octk_report_link( array $changes = array(), string $base = '' ): string {
+	$params = array();
+	// phpcs:ignore WordPress.Security.NonceVerification.Recommended, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- read-only report filters, re-encoded for a URL and re-validated by octk_report_request() when followed.
+	foreach ( wp_unslash( $_GET ) as $key => $value ) {
+		if ( is_string( $key ) && is_scalar( $value ) && 1 === preg_match( '/^[a-z_]{1,20}$/', $key ) ) {
+			$params[ $key ] = (string) $value;
+		}
+	}
+	// A rejected (overlong) search is never echoed back, in links either.
+	if ( isset( $params['search'] ) && mb_strlen( $params['search'] ) > OCTK_Reporting::SEARCH_MAX ) {
+		unset( $params['search'] );
+	}
+	foreach ( $changes as $key => $value ) {
+		if ( false === $value ) {
+			unset( $params[ $key ] );
+		} else {
+			$params[ $key ] = (string) $value;
+		}
+	}
+	if ( '' === $base ) {
+		$params = array_merge( array( 'page' => 'octk-report' ), $params );
+		$base   = admin_url( 'admin.php' );
+	}
+	return add_query_arg( array_map( 'rawurlencode', $params ), $base );
 }
 
 /**
@@ -325,6 +376,7 @@ function octk_render_report_page(): void {
 	}
 
 	$request = octk_report_request();
+	octk_report_tabs( $request );
 
 	if ( '' !== $request['search_error'] ) {
 		// Never fall back to unfiltered results for a rejected search.
@@ -334,6 +386,12 @@ function octk_render_report_page(): void {
 			esc_html__( 'Search is too long (max %d characters).', 'hopcount-click-tracking' ),
 			(int) OCTK_Reporting::SEARCH_MAX
 		) . '</p></div></div>';
+		return;
+	}
+
+	if ( 'source' === $request['group'] ) {
+		octk_render_source_view( $request );
+		echo '</div>';
 		return;
 	}
 
@@ -348,7 +406,7 @@ function octk_render_report_page(): void {
 		$pin_post  = get_post( $request['source_id'] );
 		/* translators: %d: post ID. */
 		$pin_title = $pin_post ? get_the_title( $pin_post ) : sprintf( __( '(deleted post #%d)', 'hopcount-click-tracking' ), (int) $request['source_id'] );
-		$clear_url = add_query_arg( array_merge( $_GET, array( 'source_id' => false, 'paged' => false ) ) ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+		$clear_url = octk_report_link( array( 'source_id' => false, 'paged' => false ) );
 		echo '<div class="notice notice-info"><p>' . sprintf(
 			/* translators: %s: post title. */
 			esc_html__( 'Showing all links for: %s', 'hopcount-click-tracking' ),
@@ -397,6 +455,169 @@ function octk_render_report_page(): void {
 }
 
 /**
+ * Report tabs (1.4.0): the click report, and the traffic-source view.
+ */
+function octk_report_tabs( array $request ): void {
+	$on_sources = 'source' === $request['group'];
+	// From the sources tab, back to the click report; on the click report
+	// the tab keeps the current grouping (link or page).
+	$clicks_url = $on_sources
+		? octk_report_link( array( 'group' => false, 'channel' => false, 'campaign' => false, 'paged' => false, 'orderby' => false, 'order' => false ) )
+		: octk_report_link( array( 'paged' => false ) );
+	$source_url = octk_report_link( array( 'group' => 'source', 'paged' => false, 'orderby' => false, 'order' => false ) );
+	echo '<h2 class="nav-tab-wrapper">';
+	echo '<a class="nav-tab' . ( $on_sources ? '' : ' nav-tab-active' ) . '" href="' . esc_url( $clicks_url ) . '">' . esc_html__( 'Clicks', 'hopcount-click-tracking' ) . '</a>';
+	echo '<a class="nav-tab' . ( $on_sources ? ' nav-tab-active' : '' ) . '" href="' . esc_url( $source_url ) . '">' . esc_html__( 'Traffic sources', 'hopcount-click-tracking' ) . '</a>';
+	echo '</h2>';
+}
+
+/**
+ * Link to a post by title, or the stored URL / a placeholder when the post
+ * is gone. Returns escaped HTML.
+ */
+function octk_report_post_cell( int $post_id, string $fallback_url = '' ): string {
+	$post = get_post( $post_id );
+	if ( $post ) {
+		return '<a href="' . esc_url( get_permalink( $post ) ) . '">' . esc_html( get_the_title( $post ) ) . '</a>';
+	}
+	/* translators: %d: post ID. */
+	return esc_html( $fallback_url ?: sprintf( __( '(deleted post #%d)', 'hopcount-click-tracking' ), $post_id ) ) . ' <em>' . esc_html__( '(deleted)', 'hopcount-click-tracking' ) . '</em>';
+}
+
+/**
+ * Traffic-source view (1.4.0): one row per clicked link, channel, campaign
+ * and entry page, plus an "Unattributed" row per link for the clicks no
+ * source accounts for. The caller has printed the page header and tabs.
+ */
+function octk_render_source_view( array $request ): void {
+	$status_link = '<a href="' . esc_url( admin_url( 'admin.php?page=octk-status' ) ) . '">' . esc_html__( 'Status page', 'hopcount-click-tracking' ) . '</a>';
+
+	if ( ! OCTK_Reporting::sources_ready() ) {
+		echo '<div class="notice notice-error"><p>' . esc_html__( 'The traffic-source table is unavailable.', 'hopcount-click-tracking' ) . ' ' . sprintf(
+			/* translators: %s: link to the Status page (anchor text "Status page"). */
+			esc_html__( 'Visit the %s.', 'hopcount-click-tracking' ),
+			$status_link // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escaped above.
+		) . '</p></div>';
+		return;
+	}
+
+	echo '<p>' . esc_html__( 'Which kind of visit each click came from. "Clicked-on page" is the page the link is on; "Entry page" is the page the visitor arrived on. Clicks with no known source are shown as Unattributed.', 'hopcount-click-tracking' ) . '</p>';
+
+	if ( 'off' === octk_sources_mode() ) {
+		echo '<div class="notice notice-info inline"><p>' . esc_html__( 'Traffic sources are switched off, so new clicks are all unattributed.', 'hopcount-click-tracking' );
+		if ( current_user_can( 'manage_options' ) ) {
+			echo ' <a href="' . esc_url( admin_url( 'admin.php?page=octk-settings' ) ) . '">' . esc_html__( 'Settings', 'hopcount-click-tracking' ) . '</a>';
+		}
+		echo '</p></div>';
+	}
+
+	$args   = $request['args'];
+	$result = OCTK_Reporting::query_source_rows( $args );
+	$totals = OCTK_Reporting::source_totals( $args );
+
+	octk_report_filters_form( $request );
+
+	if ( null === $result || null === $totals ) {
+		echo '<div class="notice notice-error"><p>' . esc_html__( 'The report query failed.', 'hopcount-click-tracking' ) . ' ' . sprintf(
+			/* translators: %s: link to the Status page (anchor text "Status page"). */
+			esc_html__( 'Check the %s.', 'hopcount-click-tracking' ),
+			$status_link // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escaped above.
+		) . '</p></div>';
+		return;
+	}
+
+	if ( 0 === $result->total ) {
+		echo '<p>' . esc_html__( 'No clicks match the selected filters. Try a wider date range or clear the filters.', 'hopcount-click-tracking' ) . '</p>';
+		return;
+	}
+
+	echo '<p class="octk-source-totals">' . esc_html( sprintf(
+		/* translators: 1: attributed clicks, 2: unattributed clicks (both formatted numbers). */
+		__( 'Clicks in this view: %1$s attributed, %2$s unattributed.', 'hopcount-click-tracking' ),
+		number_format_i18n( $totals->attributed ),
+		number_format_i18n( $totals->unattributed )
+	) ) . '</p>';
+
+	echo '<p><a class="button" href="' . esc_url( octk_export_url( $request ) ) . '">' . esc_html__( 'Export CSV', 'hopcount-click-tracking' ) . '</a> ';
+	echo '<span class="description">' . esc_html__( 'Exports every row matching the current filters and date range (not just this page).', 'hopcount-click-tracking' ) . '</span></p>';
+
+	// Batch post lookup for both post columns: no per-row get_post() N+1.
+	$ids = array();
+	foreach ( $result->rows as $row ) {
+		$ids[] = (int) $row->source_id;
+		$ids[] = (int) $row->entry_id;
+	}
+	$ids = array_values( array_filter( array_unique( $ids ) ) );
+	if ( function_exists( '_prime_post_caches' ) && ! empty( $ids ) ) {
+		_prime_post_caches( $ids, false, false );
+	}
+
+	$sort_link = static function ( string $key, string $label ) use ( $args ): string {
+		$order = ( $args['orderby'] === $key && 'desc' === $args['order'] ) ? 'asc' : 'desc';
+		$url   = octk_report_link( array( 'orderby' => $key, 'order' => $order, 'paged' => 1 ) );
+		$mark  = $args['orderby'] === $key ? ( 'desc' === $args['order'] ? ' &#9660;' : ' &#9650;' ) : '';
+		return '<a href="' . esc_url( $url ) . '">' . esc_html( $label ) . $mark . '</a>';
+	};
+
+	echo '<table class="widefat striped octk-table octk-source-table">';
+	echo '<thead><tr>';
+	echo '<th scope="col">' . esc_html__( 'Clicked-on page', 'hopcount-click-tracking' ) . '</th>';
+	echo '<th scope="col">' . esc_html__( 'Destination', 'hopcount-click-tracking' ) . '</th>';
+	echo '<th scope="col">' . esc_html__( 'Channel', 'hopcount-click-tracking' ) . '</th>';
+	echo '<th scope="col">' . esc_html__( 'Campaign', 'hopcount-click-tracking' ) . '</th>';
+	echo '<th scope="col">' . esc_html__( 'Entry page', 'hopcount-click-tracking' ) . '</th>';
+	echo '<th scope="col" style="text-align:right;">' . $sort_link( 'clicks', __( 'Clicks', 'hopcount-click-tracking' ) ) . '</th>'; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
+	echo '<th scope="col">' . $sort_link( 'last_activity', __( 'Last activity', 'hopcount-click-tracking' ) ) . '</th>'; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
+	echo '</tr></thead><tbody>';
+
+	foreach ( $result->rows as $row ) {
+		$channel      = octk_channel_slug( (int) $row->channel );
+		$unattributed = 'unattributed' === $channel;
+
+		$label = isset( $row->label ) && is_string( $row->label ) && '' !== $row->label ? $row->label : (string) $row->destination_host;
+		$parts = octk_display_url_parts( (string) $row->destination_url );
+		$url   = esc_html( $parts[0] );
+		if ( isset( $parts[1] ) ) {
+			$url .= '…<wbr><span class="octk-nowrap">' . esc_html( $parts[1] ) . '</span>';
+		}
+		$destination = '<a href="' . esc_url( $row->destination_url ) . '" rel="noopener noreferrer nofollow" target="_blank" title="' . esc_attr( $row->destination_url ) . '"><strong>' . esc_html( $label ) . '</strong></a>'
+			. '<br /><span class="octk-url">' . $url . '</span>';
+
+		if ( $unattributed ) {
+			$entry = '';
+		} elseif ( (int) $row->entry_id > 0 ) {
+			$entry = octk_report_post_cell( (int) $row->entry_id );
+		} else {
+			$entry = '<em>' . esc_html__( 'Unknown', 'hopcount-click-tracking' ) . '</em>';
+		}
+
+		printf(
+			'<tr><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td style="text-align:right;">%s</td><td>%s</td></tr>',
+			octk_report_post_cell( (int) $row->source_id, (string) $row->source_url ), // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escaped in the helper.
+			$destination, // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escaped above.
+			$unattributed ? '<em>' . esc_html( octk_channel_label( $channel ) ) . '</em>' : esc_html( octk_channel_label( $channel ) ),
+			esc_html( (string) $row->campaign ),
+			$entry, // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escaped above.
+			esc_html( number_format_i18n( (int) $row->clicks ) ),
+			esc_html( octk_format_bucket( (string) $row->last_bucket ) )
+		);
+	}
+	echo '</tbody></table>';
+
+	$total_pages = (int) ceil( $result->total / max( 1, (int) $args['per_page'] ) );
+	if ( $total_pages > 1 ) {
+		echo '<div class="tablenav"><div class="tablenav-pages">';
+		echo paginate_links( array( // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
+			'base'    => add_query_arg( 'paged', '%#%' ),
+			'format'  => '',
+			'current' => $args['page'],
+			'total'   => $total_pages,
+		) );
+		echo '</div></div>';
+	}
+}
+
+/**
  * Empty result in source or destination mode: if the same search in All
  * mode (same range, host and pin) finds clicks, say how many and link there.
  * Silent otherwise, since the range, host or pin is then the cause.
@@ -409,7 +630,7 @@ function octk_report_all_hint( array $request ): void {
 	if ( null === $all || $all->clicks <= 0 ) {
 		return;
 	}
-	$url = add_query_arg( array_merge( $_GET, array( 'search_in' => 'all', 'paged' => false ) ) ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+	$url = octk_report_link( array( 'search_in' => 'all', 'paged' => false ) );
 	if ( 'destination' === $request['search_in'] ) {
 		/* translators: %s: number of clicks, formatted. */
 		$text = _n( 'No matches in destinations. %s click matches in All.', 'No matches in destinations. %s clicks match in All.', $all->clicks, 'hopcount-click-tracking' );
@@ -444,11 +665,23 @@ function octk_export_url( array $request ): string {
 	if ( ! empty( $request['source_id'] ) ) {
 		$params['source_id'] = (int) $request['source_id'];
 	}
-	if ( 'page' === ( $request['group'] ?? 'link' ) ) {
-		$params['group'] = 'page';
+	$group = $request['group'] ?? 'link';
+	if ( 'page' === $group || 'source' === $group ) {
+		$params['group'] = $group;
+	}
+	if ( 'source' === $group ) {
+		if ( '' !== ( $request['channel'] ?? '' ) ) {
+			$params['channel'] = $request['channel'];
+		}
+		if ( '' !== ( $request['campaign'] ?? '' ) ) {
+			$params['campaign'] = $request['campaign'];
+		}
 	}
 	$params['orderby'] = $request['args']['orderby'];
 	$params['order']   = $request['args']['order'];
+
+	// Encoded here: add_query_arg() does not encode values (see octk_report_link()).
+	$params = array_map( 'rawurlencode', array_map( 'strval', $params ) );
 
 	return wp_nonce_url( add_query_arg( $params, admin_url( 'admin-post.php' ) ), 'octk_export_csv' );
 }
@@ -524,15 +757,40 @@ function octk_report_filters_form( array $request ): void {
 		esc_attr__( 'Search text', 'hopcount-click-tracking' )
 	);
 
-	echo '<label for="octk-group">' . esc_html__( 'Group by', 'hopcount-click-tracking' ) . '</label> <select name="group" id="octk-group">';
-	$groups = array(
-		'link' => __( 'Link', 'hopcount-click-tracking' ),
-		'page' => __( 'Page', 'hopcount-click-tracking' ),
-	);
-	foreach ( $groups as $value => $label ) {
-		printf( '<option value="%s"%s>%s</option>', esc_attr( $value ), selected( $request['group'], $value, false ), esc_html( $label ) );
+	if ( 'source' === $request['group'] ) {
+		// Traffic-source tab: fixed grouping, plus its own two filters.
+		echo '<input type="hidden" name="group" value="source" />';
+
+		echo '<label for="octk-channel">' . esc_html__( 'Channel', 'hopcount-click-tracking' ) . '</label> <select name="channel" id="octk-channel">';
+		printf( '<option value="">%s</option>', esc_html__( 'All', 'hopcount-click-tracking' ) );
+		foreach ( array_merge( array_keys( OCTK_CHANNELS ), array( 'unattributed' ) ) as $slug ) {
+			printf( '<option value="%s"%s>%s</option>', esc_attr( $slug ), selected( $request['channel'], $slug, false ), esc_html( octk_channel_label( $slug ) ) );
+		}
+		echo '</select> ';
+
+		// Codes present in the data for this range, so a code since removed
+		// from Settings can still be picked. The chosen one is always listed.
+		$campaigns = OCTK_Reporting::sources_ready() ? OCTK_Reporting::source_campaigns( $request['args']['start_utc'], $request['args']['end_utc'] ) : array();
+		if ( '' !== $request['campaign'] && ! in_array( $request['campaign'], $campaigns, true ) ) {
+			$campaigns[] = $request['campaign'];
+		}
+		echo '<label for="octk-campaign">' . esc_html__( 'Campaign', 'hopcount-click-tracking' ) . '</label> <select name="campaign" id="octk-campaign">';
+		printf( '<option value="">%s</option>', esc_html__( 'All', 'hopcount-click-tracking' ) );
+		foreach ( $campaigns as $code ) {
+			printf( '<option value="%s"%s>%s</option>', esc_attr( $code ), selected( $request['campaign'], $code, false ), esc_html( $code ) );
+		}
+		echo '</select> ';
+	} else {
+		echo '<label for="octk-group">' . esc_html__( 'Group by', 'hopcount-click-tracking' ) . '</label> <select name="group" id="octk-group">';
+		$groups = array(
+			'link' => __( 'Link', 'hopcount-click-tracking' ),
+			'page' => __( 'Page', 'hopcount-click-tracking' ),
+		);
+		foreach ( $groups as $value => $label ) {
+			printf( '<option value="%s"%s>%s</option>', esc_attr( $value ), selected( $request['group'], $value, false ), esc_html( $label ) );
+		}
+		echo '</select> ';
 	}
-	echo '</select> ';
 
 	echo '<label for="octk-per-page">' . esc_html__( 'Show', 'hopcount-click-tracking' ) . '</label> <select name="per_page" id="octk-per-page">';
 	foreach ( OCTK_Reporting::PER_PAGE_CHOICES as $choice ) {
@@ -541,7 +799,8 @@ function octk_report_filters_form( array $request ): void {
 	echo '</select>';
 
 	submit_button( __( 'Filter', 'hopcount-click-tracking' ), 'secondary', '', false );
-	echo ' <a class="button" href="' . esc_url( admin_url( 'admin.php?page=octk-report' ) ) . '">' . esc_html__( 'Reset', 'hopcount-click-tracking' ) . '</a>';
+	$reset_url = admin_url( 'source' === $request['group'] ? 'admin.php?page=octk-report&group=source' : 'admin.php?page=octk-report' );
+	echo ' <a class="button" href="' . esc_url( $reset_url ) . '">' . esc_html__( 'Reset', 'hopcount-click-tracking' ) . '</a>';
 	echo '</form>';
 }
 
@@ -587,7 +846,7 @@ function octk_report_table( $result, array $request ): void {
 
 	$sort_link = static function ( string $key, string $label ) use ( $args ): string {
 		$order = ( $args['orderby'] === $key && 'desc' === $args['order'] ) ? 'asc' : 'desc';
-		$url   = add_query_arg( array_merge( $_GET, array( 'orderby' => $key, 'order' => $order, 'paged' => 1 ) ) ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+		$url   = octk_report_link( array( 'orderby' => $key, 'order' => $order, 'paged' => 1 ) );
 		$mark  = $args['orderby'] === $key ? ( 'desc' === $args['order'] ? ' &#9660;' : ' &#9650;' ) : '';
 		return '<a href="' . esc_url( $url ) . '">' . esc_html( $label ) . $mark . '</a>';
 	};
@@ -624,20 +883,20 @@ function octk_report_table( $result, array $request ): void {
 		if ( $by_page ) {
 			// Drill into the links behind this page's total: keep the search
 			// (so the same links show) and range/host/sort, back to link rows.
-			$pin_url = add_query_arg( array_merge( $_GET, array( // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+			$pin_url = octk_report_link( array(
 				'source_id' => (int) $row->source_id,
 				'paged'     => false,
 				'group'     => 'link',
-			) ) );
+			) );
 		} else {
 			// Pin the report to this exact post; drops any text search (the pin
 			// replaces it) but keeps range/host/sort.
-			$pin_url = add_query_arg( array_merge( $_GET, array( // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+			$pin_url = octk_report_link( array(
 				'source_id' => (int) $row->source_id,
 				'paged'     => false,
 				'search'    => false,
 				'search_in' => false,
-			) ) );
+			) );
 		}
 		$source .= '<div class="row-actions"><a href="' . esc_url( $pin_url ) . '">' . esc_html__( 'See all links', 'hopcount-click-tracking' ) . '</a></div>';
 
@@ -713,6 +972,9 @@ function octk_register_settings(): void {
 	register_setting( 'octk_settings', 'octk_rate_limit', array( 'sanitize_callback' => static fn( $v ) => '1' === $v ? '1' : '0' ) );
 	register_setting( 'octk_settings', 'octk_rate_limit_per_minute', array( 'sanitize_callback' => static fn( $v ) => max( 1, min( 1000, absint( $v ) ) ) ) );
 	register_setting( 'octk_settings', 'octk_uninstall_delete', array( 'sanitize_callback' => static fn( $v ) => '1' === $v ? '1' : '0' ) );
+	register_setting( 'octk_settings', 'octk_sources_mode', array( 'sanitize_callback' => 'octk_sanitize_sources_mode' ) );
+	register_setting( 'octk_settings', 'octk_sources_param', array( 'sanitize_callback' => 'octk_sanitize_sources_param' ) );
+	register_setting( 'octk_settings', 'octk_sources_campaigns', array( 'sanitize_callback' => 'octk_sanitize_sources_campaigns' ) );
 }
 
 function octk_sanitize_roles( $value ): array {
@@ -791,6 +1053,51 @@ function octk_render_settings_page(): void {
 	echo '<p class="description">' . esc_html__( 'Requires a persistent object cache (e.g. Redis). Fails open: if the cache is unavailable, clicks are recorded without limiting.', 'hopcount-click-tracking' ) . '</p></td></tr>';
 	echo '</table>';
 
+	$source_mode  = octk_sources_mode();
+	$source_modes = array(
+		'off'     => array( __( 'Off', 'hopcount-click-tracking' ), __( 'Clicks are counted without a source.', 'hopcount-click-tracking' ) ),
+		'landing' => array( __( 'Landing page only', 'hopcount-click-tracking' ), __( 'Records the source for clicks on the page a visitor arrives on. Reads the page address and the referrer in the browser; stores nothing on the visitor\'s device.', 'hopcount-click-tracking' ) ),
+		'visit'   => array( __( 'Whole visit', 'hopcount-click-tracking' ), __( 'Also carries the source to later pages in the same browser tab, for up to 30 minutes of inactivity. Keeps one value in the tab\'s session storage for paid, email and listed-campaign visits; in the UK and EU this generally needs the visitor\'s consent.', 'hopcount-click-tracking' ) ),
+	);
+	echo '<h2>' . esc_html__( 'Traffic sources', 'hopcount-click-tracking' ) . '</h2>';
+	echo '<p>' . esc_html__( 'Shows which kind of visit each click came from: paid, email, organic search, social or referral. Only hourly totals are stored.', 'hopcount-click-tracking' ) . '</p>';
+	echo '<table class="form-table" role="presentation">';
+	echo '<tr><th scope="row">' . esc_html__( 'Record the source of clicks', 'hopcount-click-tracking' ) . '</th><td><fieldset>';
+	foreach ( $source_modes as $value => $text ) {
+		printf(
+			'<label><input type="radio" name="octk_sources_mode" value="%s"%s /> <strong>%s</strong></label><p class="description" style="margin:0 0 10px 24px;">%s</p>',
+			esc_attr( $value ),
+			checked( $source_mode, $value, false ),
+			esc_html( $text[0] ),
+			esc_html( $text[1] )
+		);
+	}
+	echo '</fieldset></td></tr>';
+
+	printf(
+		'<tr><th scope="row"><label for="octk_sources_param">%s</label></th><td><input type="text" id="octk_sources_param" name="octk_sources_param" value="%s" class="regular-text code" spellcheck="false" />',
+		esc_html__( 'Campaign parameter', 'hopcount-click-tracking' ),
+		esc_attr( octk_sources_param() )
+	);
+	echo '<p class="description">' . esc_html__( 'The URL parameter that carries a campaign code, for example utm_campaign.', 'hopcount-click-tracking' ) . '</p></td></tr>';
+
+	$campaign_lines = array();
+	foreach ( octk_sources_campaigns() as $code => $channel ) {
+		$campaign_lines[] = $code . ' = ' . $channel;
+	}
+	printf(
+		'<tr><th scope="row"><label for="octk_sources_campaigns">%s</label></th><td><textarea id="octk_sources_campaigns" name="octk_sources_campaigns" rows="6" cols="45" class="code" spellcheck="false" placeholder="spring-sale = paid">%s</textarea>',
+		esc_html__( 'Campaigns', 'hopcount-click-tracking' ),
+		esc_textarea( implode( "\n", $campaign_lines ) )
+	);
+	echo '<p class="description">' . esc_html( sprintf(
+		/* translators: %d: maximum number of campaigns. */
+		__( 'One per line, as "code = channel" (channel is paid, email, organic_search, social or referral; paid if left out). Up to %d. Only codes listed here are ever recorded; any other value of the parameter is ignored.', 'hopcount-click-tracking' ),
+		OCTK_SOURCES_MAX_CAMPAIGNS
+	) ) . '</p>';
+	echo '<p class="description">' . esc_html__( 'Clear your page cache after changing these so pages use the new settings.', 'hopcount-click-tracking' ) . '</p></td></tr>';
+	echo '</table>';
+
 	echo '<h2>' . esc_html__( 'Internal destinations', 'hopcount-click-tracking' ) . '</h2><table class="form-table" role="presentation">';
 	echo '<tr><th scope="row">' . esc_html__( 'Additional internal hosts', 'hopcount-click-tracking' ) . '</th><td>';
 	printf( '<textarea name="octk_internal_hosts" rows="4" cols="45" placeholder="links.example.com">%s</textarea>', esc_textarea( implode( "\n", (array) $hosts ) ) );
@@ -856,6 +1163,32 @@ function octk_render_status_page(): void {
 	$rl_active = octk_rate_limit_enabled() && wp_using_ext_object_cache();
 	$v2_ok     = octk_schema_v2_ready();
 	$v3_ok     = octk_schema_v3_ready();
+	$v4_ok     = octk_schema_v4_ready();
+
+	$source_modes  = array(
+		'off'     => __( 'Off', 'hopcount-click-tracking' ),
+		'landing' => __( 'Landing page only', 'hopcount-click-tracking' ),
+		'visit'   => __( 'Whole visit', 'hopcount-click-tracking' ),
+	);
+	$failure_row = static function ( string $name ): array {
+		$counter = octk_counter_get( $name );
+		if ( 0 === $counter['count'] ) {
+			return array( 'ok', __( 'None recorded', 'hopcount-click-tracking' ) );
+		}
+		return array(
+			'warn',
+			sprintf(
+				/* translators: 1: number of failures, 2: date of the first one, 3: date and time of the latest one. */
+				__( '%1$s since %2$s, last %3$s', 'hopcount-click-tracking' ),
+				number_format_i18n( $counter['count'] ),
+				wp_date( 'j M Y', $counter['first'] ),
+				wp_date( 'j M Y, H:i', $counter['last'] )
+			),
+		);
+	};
+	$registration_failures = $failure_row( 'registration' );
+	$source_failures       = $failure_row( 'source_write' );
+	$origin_check          = octk_origin_check_enabled();
 
 	// Origin route discovery runs from here or from cron, never from render.
 	if ( octk_resolve_enabled() && null === octk_probe_origin() ) {
@@ -947,6 +1280,20 @@ function octk_render_status_page(): void {
 				)
 				: __( 'Not scheduled - needs attention', 'hopcount-click-tracking' ),
 		),
+		array( $v4_ok ? 'ok' : 'warn', __( 'Traffic-source schema (v4 objects)', 'hopcount-click-tracking' ), $v4_ok ? __( 'Present', 'hopcount-click-tracking' ) : __( 'Missing - needs attention', 'hopcount-click-tracking' ) ),
+		array( 'info', __( 'Traffic sources', 'hopcount-click-tracking' ), $source_modes[ octk_sources_mode() ] ),
+		array( 'info', __( 'Site source hook (octk_sources_hook)', 'hopcount-click-tracking' ), octk_sources_hook_declared() ? __( 'Declared: the site provides window.octkSource', 'hopcount-click-tracking' ) : __( 'Not declared', 'hopcount-click-tracking' ) ),
+		array( 'info', __( 'Traffic-source buckets (approx.)', 'hopcount-click-tracking' ), $counts && isset( $counts->source_buckets ) ? number_format_i18n( $counts->source_buckets ) : __( 'n/a', 'hopcount-click-tracking' ) ),
+		array(
+			'info',
+			__( 'Origin check on the click endpoint', 'hopcount-click-tracking' ),
+			$origin_check
+				/* translators: %s: comma-separated list of allowed origins. */
+				? sprintf( __( 'On; allowed: %s', 'hopcount-click-tracking' ), implode( ', ', octk_allowed_origins() ) )
+				: __( 'Off (octk_check_origin filter)', 'hopcount-click-tracking' ),
+		),
+		array( $registration_failures[0], __( 'Link registration failures', 'hopcount-click-tracking' ), $registration_failures[1] ),
+		array( $source_failures[0], __( 'Traffic-source write failures', 'hopcount-click-tracking' ), $source_failures[1] ),
 		array( 'info', __( 'WordPress', 'hopcount-click-tracking' ), get_bloginfo( 'version' ) ),
 		array( 'info', __( 'PHP', 'hopcount-click-tracking' ), PHP_VERSION ),
 		array( 'info', __( 'Database', 'hopcount-click-tracking' ), $wpdb->db_version() ),
@@ -974,7 +1321,28 @@ function octk_render_status_page(): void {
 	wp_nonce_field( 'octk_resolve_clear' );
 	submit_button( __( 'Clear resolution cache', 'hopcount-click-tracking' ), 'secondary', 'submit', false );
 	echo ' <span class="description">' . esc_html__( 'Marks every same-site link for a fresh redirect check and rotates the probe signing secret. Use after changing redirect rules in bulk.', 'hopcount-click-tracking' ) . '</span>';
+	echo '</form>';
+
+	if ( isset( $_GET['octk_counters_reset'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- display-only flag after a nonce-checked action.
+		echo '<div class="notice notice-success inline"><p>' . esc_html__( 'Failure counters reset.', 'hopcount-click-tracking' ) . '</p></div>';
+	}
+	echo '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '" style="margin-top:16px;">';
+	echo '<input type="hidden" name="action" value="octk_counters_reset" />';
+	wp_nonce_field( 'octk_counters_reset' );
+	submit_button( __( 'Reset failure counters', 'hopcount-click-tracking' ), 'secondary', 'submit', false );
+	echo ' <span class="description">' . esc_html__( 'Sets the two failure counts above back to none.', 'hopcount-click-tracking' ) . '</span>';
 	echo '</form></div>';
+}
+
+add_action( 'admin_post_octk_counters_reset', 'octk_handle_counters_reset' );
+function octk_handle_counters_reset(): void {
+	if ( ! current_user_can( 'manage_options' ) ) {
+		wp_die( esc_html__( 'Sorry, you are not allowed to do that.', 'hopcount-click-tracking' ) );
+	}
+	check_admin_referer( 'octk_counters_reset' );
+	octk_counters_reset();
+	wp_safe_redirect( add_query_arg( array( 'page' => 'octk-status', 'octk_counters_reset' => '1' ), admin_url( 'admin.php' ) ) );
+	exit;
 }
 
 add_action( 'admin_post_octk_resolve_clear', 'octk_handle_resolve_clear' );

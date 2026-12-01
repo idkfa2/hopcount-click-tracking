@@ -19,8 +19,25 @@ class OCTK_Registry {
 	/** @var array<string, array<string, array{token: string, url: string}>> memo[source_key][identity_hash_hex] */
 	private static $memo = array();
 
+	/** @var bool A query failed and left at least one link unregistered. */
+	private static $failed = false;
+
+	/** @var bool The last reselect query itself failed. */
+	private static $reselect_failed = false;
+
 	public static function reset_memo(): void {
-		self::$memo = array();
+		self::$memo   = array();
+		self::$failed = false;
+	}
+
+	/**
+	 * Whether registration failed since the last call (and clear the flag).
+	 * The render path uses it to keep the tokenless page out of page caches.
+	 */
+	public static function take_failure(): bool {
+		$failed       = self::$failed;
+		self::$failed = false;
+		return $failed;
 	}
 
 	/**
@@ -198,20 +215,50 @@ class OCTK_Registry {
 			. implode( ', ', $placeholders )
 			. ' ON DUPLICATE KEY UPDATE id = id';
 
-		// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- placeholder-only SQL built above.
-		if ( false === $wpdb->query( $wpdb->prepare( $sql, array_merge( array( $table ), $values ) ) ) ) {
+		// A failed batch is not the end (1.4.0). Two uncached renders of the
+		// same post can deadlock inserting the same identities: retry once on
+		// a deadlock, then carry on either way, because the reselect picks up
+		// whatever the other request inserted and the per-identity retry
+		// covers the rest.
+		$prepared = $wpdb->prepare( $sql, array_merge( array( $table ), $values ) ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- placeholder-only SQL built above.
+		$errored  = false;
+		$result   = $wpdb->query( $prepared ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- prepared on the line above.
+		if ( false === $result && false !== stripos( (string) $wpdb->last_error, 'deadlock' ) ) {
+			$result = $wpdb->query( $prepared ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- prepared above.
+		}
+		if ( false === $result ) {
 			octk_log( 'registration insert failed: ' . $wpdb->last_error );
-			return array();
+			$errored = true;
 		}
 
-		$usable = self::reselect_and_verify( $source_type, $source_id, $missing );
+		self::$reselect_failed = false;
+		$usable                = self::reselect_and_verify( $source_type, $source_id, $missing );
+		if ( self::$reselect_failed ) {
+			$errored = true;
+		}
 
-		// Identities still absent: the duplicate was the token key. Retry individually.
+		// Identities still absent: the duplicate was the token key, or the
+		// batch failed. Retry individually, but stop at the first query that
+		// fails: when the database is refusing writes, one statement per link
+		// would only add load (and waiting) to a page view.
+		$retry_failed = self::$reselect_failed;
 		foreach ( array_diff_key( $missing, $usable ) as $hash_hex => $dest ) {
-			$row = self::retry_with_fresh_tokens( $source_type, $source_id, $source_url, $hash_hex, $dest, $now );
+			if ( $retry_failed ) {
+				break;
+			}
+			$row = self::retry_with_fresh_tokens( $source_type, $source_id, $source_url, $hash_hex, $dest, $now, $retry_failed );
 			if ( null !== $row ) {
 				$usable[ $hash_hex ] = $row;
 			}
+		}
+		if ( $retry_failed ) {
+			$errored = true;
+		}
+
+		// Still short after a query failure: this render goes out with links
+		// that have no token. Flag it so the page is not cached like that.
+		if ( $errored && count( $usable ) < count( $missing ) ) {
+			self::$failed = true;
 		}
 
 		return $usable;
@@ -241,8 +288,11 @@ class OCTK_Registry {
 				array_merge( array( $table ), $hashes )
 			)
 		);
-		if ( ! is_array( $rows ) ) {
+		// get_results() answers a failed query with an empty array, not null:
+		// last_error (reset per query) is what tells failure from no rows.
+		if ( ! is_array( $rows ) || '' !== $wpdb->last_error ) {
 			octk_log( 'registration reselect failed: ' . $wpdb->last_error );
+			self::$reselect_failed = true;
 			return array();
 		}
 
@@ -268,7 +318,7 @@ class OCTK_Registry {
 	}
 
 	/** @return array{token: string, url: string}|null on success. */
-	private static function retry_with_fresh_tokens( string $source_type, int $source_id, string $source_url, string $hash_hex, array $dest, string $now ): ?array {
+	private static function retry_with_fresh_tokens( string $source_type, int $source_id, string $source_url, string $hash_hex, array $dest, string $now, bool &$errored = false ): ?array {
 		global $wpdb;
 
 		$table = octk_table_links();
@@ -293,11 +343,17 @@ class OCTK_Registry {
 			);
 			if ( false === $result ) {
 				octk_log( 'registration retry failed: ' . $wpdb->last_error );
+				$errored = true;
 				return null;
 			}
 			$verified = self::reselect_and_verify( $source_type, $source_id, array( $hash_hex => $dest ) );
 			if ( isset( $verified[ $hash_hex ] ) ) {
 				return $verified[ $hash_hex ];
+			}
+			if ( self::$reselect_failed ) {
+				// The check itself failed: a fresh token would not help.
+				$errored = true;
+				return null;
 			}
 		}
 

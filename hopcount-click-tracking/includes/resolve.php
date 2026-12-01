@@ -1327,7 +1327,12 @@ function octk_resolve_post_types(): array {
 	return array_values( $types );
 }
 
-function octk_resolve_on_save_post( int $post_id, $post ): void {
+function octk_resolve_on_save_post( $post_id, $post = null ): void {
+	// Some plugins fire save_post with the ID alone.
+	$post_id = (int) $post_id;
+	if ( null === $post ) {
+		$post = get_post( $post_id );
+	}
 	if ( ! octk_resolve_enabled() || ! $post instanceof WP_Post ) {
 		return;
 	}

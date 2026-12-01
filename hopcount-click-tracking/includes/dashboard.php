@@ -222,6 +222,9 @@ function octk_render_dashboard_widget(): void {
 		// Secondary: the page it was clicked from.
 		$post  = get_post( (int) $row->source_id );
 		$title = $post ? get_the_title( $post ) : ( $row->source_url ?: __( 'Deleted post', 'hopcount-click-tracking' ) );
+		// get_the_title() is HTML ("&#8217;", "&#038;"): decode before measuring
+		// and cutting, or the cut can land inside an entity. Escaped below.
+		$title = html_entity_decode( $title, ENT_QUOTES | ENT_HTML5, 'UTF-8' );
 		if ( mb_strlen( $title ) > 55 ) {
 			$title = mb_substr( $title, 0, 52 ) . '…';
 		}

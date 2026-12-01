@@ -3,7 +3,8 @@
 	"private": true,
 	"description": "Dev environment for the hopcount-click-tracking WordPress plugin. Only hopcount-click-tracking/ is ever deployed.",
 	"devDependencies": {
-		"@wordpress/env": "^10.0.0"
+		"@wordpress/env": "^10.0.0",
+		"jsdom": "^29.1.1"
 	},
 	"scripts": {
 		"start": "wp-env start",
@@ -11,6 +12,7 @@
 		"destroy": "wp-env destroy",
 		"cli": "wp-env run cli wp",
 		"test:install": "docker run --rm -v \"$PWD/tests\":/app -w /app composer:2 install",
-		"test": "wp-env run tests-cli --env-cwd=octk-tests vendor/bin/phpunit"
+		"test": "wp-env run tests-cli --env-cwd=octk-tests vendor/bin/phpunit",
+		"test:js": "node --test tests/js/"
 	}
 }

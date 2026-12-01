@@ -188,9 +188,13 @@ function octk_collect_destinations( string $content ): array {
  * reports until that post next renders uncached. Overrides are untouched.
  */
 add_action( 'save_post', 'octk_invalidate_labels_on_save', 10, 2 );
-function octk_invalidate_labels_on_save( $post_id, $post ): void {
+function octk_invalidate_labels_on_save( $post_id, $post = null ): void {
 	if ( wp_is_post_revision( $post_id ) || wp_is_post_autosave( $post_id ) ) {
 		return;
+	}
+	// Some plugins fire save_post with the ID alone.
+	if ( null === $post ) {
+		$post = get_post( $post_id );
 	}
 	if ( ! $post instanceof WP_Post || 'publish' !== $post->post_status || ! is_post_type_viewable( $post->post_type ) ) {
 		return;

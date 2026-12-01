@@ -47,7 +47,7 @@ class OCTK_Report_Escaping_Test extends WP_UnitTestCase {
 		$this->assertSame( 0, $xpath->query( '//*[@onerror or @onload or @onclick]' )->length );
 		// The one link must point at the (sanitized) destination, nowhere else.
 		foreach ( $xpath->query( '//a[@href]' ) as $a ) {
-			$this->assertMatchesRegularExpression( '#^(https://evil\.example/|/\?)#', $a->getAttribute( 'href' ) );
+			$this->assertMatchesRegularExpression( '#^(https://evil\.example/|/\?|' . preg_quote( admin_url( 'admin.php?page=octk-report' ), '#' ) . ')#', $a->getAttribute( 'href' ) );
 		}
 		// The escaped text content is still shown.
 		$this->assertStringContainsString( '&lt;script&gt;', $html );

@@ -30,6 +30,7 @@
 - [Settings](#settings)
 - [Filters](#filters)
 - [Data model and privacy](#data-model-and-privacy)
+- [Traffic sources](#traffic-sources)
 - [Abuse protection](#abuse-protection)
 - [FAQ](#faq)
 - [Upgrading from the pre-1.0 release](#upgrading-from-the-pre-10-release)
@@ -47,10 +48,10 @@ Most link-tracking plugins are redirectors: every click goes through your server
 | Per-click storage | None, hourly aggregates only | One row per click, often with IP and user agent |
 | Personal data | None | Usually IP, user agent, referrer |
 | Cost on cached page views | Zero PHP, zero queries | Redirect hits PHP on every click |
-| Frontend payload | About 700 bytes gzipped | Varies |
+| Frontend payload | About 1.1 KB gzipped (plus about 2.6 KB when traffic sources are on) | Varies |
 | Affiliate programme terms | Real destination in the link | Cloaked links are disallowed by some programmes |
 
-There is nothing to anonymise and nothing to add to a privacy policy beyond "aggregate click counts are kept".
+With traffic sources off (the default on existing sites), there is nothing to anonymise and nothing to add to a privacy policy beyond "aggregate click counts are kept". With them on, see [Traffic sources](#traffic-sources).
 
 The plugin is listed in the [WordPress.org plugin directory](https://wordpress.org/plugins/hopcount-click-tracking/); install it from there or from a [release zip](#installation).
 
@@ -71,7 +72,7 @@ The plugin is listed in the [WordPress.org plugin directory](https://wordpress.o
 ## How it works
 
 1. **Annotate at render time.** When a single post or page renders, a content filter (priority 50, filterable) adds a server-generated `data-octk-token` to every eligible outbound link. Ordinary links to your own site (and any hosts you list as internal) are skipped; cloaked same-site links that redirect off-site are resolved and tracked under their destination (see [Cloaked links](#cloaked-links)). Classic editor, Gutenberg, custom HTML and shortcode-emitted links are all covered. Failures never break rendering.
-2. **Beacon on activation.** A small deferred listener (about 700 bytes gzipped) watches for click and auxclick (keyboard activation of a link fires a native click event, so it is covered too) and sends `navigator.sendBeacon` (fetch keepalive fallback) to `POST /wp-json/octk/v1/click`.
+2. **Beacon on activation.** A small deferred listener (about 1.1 KB gzipped) watches for click and auxclick (keyboard activation of a link fires a native click event, so it is covered too) and sends `navigator.sendBeacon` (fetch keepalive fallback) to `POST /wp-json/octk/v1/click`.
 3. **Count.** The endpoint resolves the token and atomically increments an hourly aggregate. Unknown or malformed tokens are rejected cheaply, and nothing on the public side can write link metadata.
 
 Because tokens live in the rendered HTML, cached pages keep tracking without touching the database. WP Rocket, WP Super Cache, W3 Total Cache, Cloudflare APO and similar all work with no special configuration.
@@ -136,8 +137,9 @@ Links are registered the first time a post renders uncached, so if you run a pag
 
 - **Report**: date presets or a custom range, host filter, one search box (All: each word in the source title, destination URL or label; or narrowed to Source content or Destination; pasted URLs match), group by link or by page, summary stat cards, sortable table, per-post "See all links" pin, CSV export (with spreadsheet formula-injection guard).
 - **Labels**: manual labels per destination URL, overriding the auto-captured anchor text.
-- **Settings** (administrators): master switch, excluded roles, internal hosts, retention window, rate limiter, uninstall behaviour.
-- **Status** (administrators): schema version, cron and limiter health, environment.
+- **Report > Traffic sources** tab: one row per clicked link, channel, campaign and entry page, plus an Unattributed row per link; channel and campaign filters; its own CSV export (`clicks-by-source_<from>_<to>.csv`).
+- **Settings** (administrators): master switch, excluded roles, traffic sources, internal hosts, retention window, rate limiter, uninstall behaviour.
+- **Status** (administrators): schema version, cron and limiter health, traffic-source mode, failure counters, environment.
 - **Dashboard widget**: top links for Today / Yesterday / 7 / 30 / 90 days, per-user period preference, 5-minute cache.
 
 ## Settings
@@ -146,6 +148,9 @@ Links are registered the first time a post renders uncached, so if you run a pag
 |---|---|---|
 | Outbound click tracking | on | Master switch. When off, no links are annotated, the listener is not loaded and the endpoint returns 403 (including beacons from cached pages). |
 | Excluded roles | administrator, editor | Logged-in users with these roles are never tracked and do not receive the listener. |
+| Record the source of clicks | off on existing sites, Landing page only on new installs | Off, Landing page only, or Whole visit. See [Traffic sources](#traffic-sources). |
+| Campaign parameter | `utm_campaign` | URL parameter that carries a campaign code. |
+| Campaigns | (empty) | One per line, `code = channel` (paid if the channel is left out). Up to 25; codes are lowercase `a-z 0-9 - _`, 40 characters at most. Only listed codes are ever recorded. |
 | Internal hosts | (empty) | Extra hostnames treated as internal, one per line. Your own site host and its www/non-www alias are always internal. |
 | Keep hourly counts for | 24 months | 1 to 120. A daily cron prunes older aggregate rows. |
 | Rate limiting | off | Per-IP fixed window on the persistent object cache; 60 clicks/minute by default. Fails open when the cache is unavailable. |
@@ -169,9 +174,20 @@ Links are registered the first time a post renders uncached, so if you run a pag
 | `octk_resolve_daily_cap` | `10000` | Maximum probe requests per UTC day. |
 | `octk_resolve_probe_origin` | `null` | Explicit origin route `array( 'scheme' => 'http', 'host' => '10.0.0.5', 'port' => 80 )`, tried first. |
 | `octk_resolve_probe_sslverify` | `true` | Verify the origin certificate on `https` origin candidates. |
+| `octk_sources_hook` | `false` | Return true when your site code provides `window.octkSource` (see [Traffic sources](#traffic-sources)). |
+| `octk_sources_consent_category` | `statistics` | WP Consent API category checked before a source is used. |
+| `octk_sources_consent_expected` | WP Consent API active | Return true when a consent tool will define `window.octkConsent()`: until its script has loaded, consent counts as pending instead of granted. |
+| `octk_check_origin` | `false` | Refuse clicks sent from pages on other sites (see [Abuse protection](#abuse-protection)). |
+| `octk_allowed_origins` | home and site URL | Origins allowed when the check is on; add a `www` alias or a separate front end here. |
+| `octk_origin_allowed` | decision | Final say on one request: `( bool $allowed, ?string $origin, ?string $sec_fetch_site )`. |
+| `octk_rate_limit_ipv6_prefix` | `64` | Prefix length the built-in limiter keys IPv6 addresses on (32 to 128). |
 | `octk_export_snapshot` | `true` | Read all CSV export rows from one consistent database snapshot. Return false where `START TRANSACTION` is unsafe or unsupported (e.g. read/write-splitting proxies); the export then reads in batches without one. |
 
-Action: `octk_resolution_changed( string $url, array $old, array $new, int[] $post_ids )` fires when a same-site link's tracked destination changes, after the post cache and WP Rocket have been purged, so CDN purges can hook in.
+Actions:
+
+- `octk_resolution_changed( string $url, array $old, array $new, int[] $post_ids )` fires when a same-site link's tracked destination changes, after the post cache and WP Rocket have been purged, so CDN purges can hook in.
+- `octk_sources_settings_changed` fires when the traffic-source mode, parameter or campaign list changes (after `rocket_clean_domain()` where WP Rocket is present), so other page caches can be purged.
+- `octk_registration_failed` fires when a page render could not register its links (the page is then marked `DONOTCACHEPAGE`).
 
 Example: let editors and authors see reports and manage labels.
 
@@ -182,17 +198,59 @@ add_filter( 'octk_label_capability', fn() => 'edit_published_posts' );
 
 ## Data model and privacy
 
-Five tables under your database prefix:
+Six tables under your database prefix:
 
 | Table | Contents |
 |---|---|
 | `octk_links` | One row per (source post, destination URL): token, destination host, auto-captured label, destination hash. |
 | `octk_clicks_hourly` | Click counts per link per UTC hour. |
+| `octk_clicks_sources` | Click counts per link per UTC hour, channel, campaign code and entry page (only when traffic sources are on). Never more than the hourly count for the same link and hour. |
 | `octk_label_overrides` | Manual labels per exact destination URL. |
 | `octk_redirects` | One row per distinct same-site link: verdict (pending, outbound, internal, unknown), resolved destination, check times, claim and generation bookkeeping. |
 | `octk_redirect_sources` | Which posts reference each same-site link, for cache purges when a destination changes. |
 
-No IP addresses, user agents, referrers, user IDs or cookies are stored. The optional rate limiter keeps a short-lived per-IP counter in your object cache only and never writes it to the database. Uninstall keeps your data unless you opt in to deletion.
+No IP addresses, user agents, referrer URLs, user IDs or cookies are stored. The optional rate limiter keeps a short-lived counter (about two minutes) per IPv4 address or IPv6 /64 network in your object cache only and never writes it to the database. Uninstall keeps your data unless you opt in to deletion.
+
+## Traffic sources
+
+Since 1.4.0 the plugin can record which kind of visit a click came from. The existing hourly counter is written exactly as before; when the visit's source is known, a second hourly total is kept per link, channel, campaign and entry page. Clicks without a known source are "unattributed", and attributed plus unattributed always equals the click report's total.
+
+| Mode | What it does | Stored on the visitor's device |
+|---|---|---|
+| Off | Nothing extra. Existing sites update to this. | Nothing |
+| Landing page only | Attributes clicks on the page the visitor arrived on. New installs start here. | Nothing |
+| Whole visit | Also carries the source to later pages in the same tab, for up to 30 minutes of inactivity (checked when a page loads). | One `sessionStorage` key, only for paid, email and listed-campaign visits |
+
+**How the source is chosen**, once per page view, when the page loads:
+
+1. A listed campaign code in the configured parameter (compared in lowercase). Its channel comes from your list.
+2. `gclid`, `gbraid`, `wbraid`, `msclkid`, or `utm_medium` of `cpc`, `ppc` or `paid`: paid. `utm_medium` of `email` or `newsletter`: email.
+3. The referrer: a search engine is organic search, a social site (or `fbclid`) is social, any other external site is referral. Your own site, its `www` form and the hosts under Settings > Internal hosts are not external.
+
+Only codes on your list are ever put in the request or stored. The server applies the current settings to every click, so pages cached before a settings change cannot record something the settings no longer allow; clear your page cache after a change so pages pick up the new settings.
+
+**Limits.** Archive and home page landings are unattributed (the script only loads on single posts and pages). Browsers that strip ad click IDs leave such a visit to be classified by its referrer (organic search or social, not paid); a campaign code in your own parameter is not stripped. A link opened in a new tab (middle-click, ctrl-click, `target="_blank"`) normally gets no copy of the tab's storage, so whole-visit attribution does not follow into that tab.
+
+**Consent.** With the [WP Consent API](https://wordpress.org/plugins/wp-consent-api/) active, a source is used only after consent to the `statistics` category (filter `octk_sources_consent_category`), including waiting while the consent type is still undefined, and is dropped on withdrawal. Any other consent tool can define `window.octkConsent()` (return true or false) and dispatch `octk:consent-change` on `document` when the answer changes. Without consent the click is counted with no source. If your consent tool's script loads late (for example it is delayed until the first interaction), consent counts as pending until it has loaded: this is automatic with the WP Consent API, and for other tools return true from the `octk_sources_consent_expected` filter. With no consent tool present the configured mode simply runs, so choose the mode with your visitors' jurisdiction in mind: whole-visit storage generally needs consent in the UK and EU.
+
+**Site hook.** A site that already works out the visit's source in its own script (for example to tag affiliate links) can hand its answer to the plugin, so the tag on the link and the recorded campaign always agree:
+
+```php
+add_filter( 'octk_sources_hook', '__return_true' );
+```
+
+```js
+// A function or a plain value. Computed once per page view by your script.
+window.octkSource = function () {
+	return { channel: 'paid', campaign: 'spring-sale', entry: 123 }; // use this
+	// return false;             // not a paid visit: the plugin detects other channels only
+	// return { cleared: true }; // unattributed
+};
+```
+
+With the filter on, your script owns storage and expiry and the plugin never reads or writes `sessionStorage`; if `window.octkSource` is still undefined when a link is clicked, or it throws, the click is counted with no source. Without the filter, `window.octkSource` is ignored. The script that defines it must not be delayed until interaction.
+
+**Delayed JavaScript.** The plugin's scripts are excluded from WP Rocket's "Delay JavaScript execution" automatically. In other optimisers, exclude `hopcount-click-tracking/js/` and the inline script containing `octkConfig`.
 
 ## Abuse protection
 
@@ -205,8 +263,9 @@ The endpoint is public by design (it has to work from cached pages), so anyone c
    - **nginx:** in the `http` block `limit_req_zone $binary_remote_addr zone=octk:1m rate=1r/s;` then inside the server block `location = /wp-json/octk/v1/click { limit_req zone=octk burst=10 nodelay; try_files $uri /index.php?$args; }`.
    - **Apache:** `mod_ratelimit` cannot count requests, so use `mod_evasive` or `mod_security` with a rule on that path, or ask your host to add one.
    - **Managed hosts** (Kinsta, WP Engine, SiteGround, Cloudways and similar) usually expose a per-path rate limit or a firewall rule in their control panel; the numbers above apply.
-3. **Built-in per-IP limiter** (Settings > Rate limiting): a fixed window on your persistent object cache, 60 clicks per minute per IP by default. Use it as a second layer when you have Redis or Memcached; it fails open when the cache is unavailable, which is why it is not the first line.
-4. **Always on:** token syntax validation, POST-only, cheap 4xx for unknown tokens, master switch (403s every beacon, including from cached pages), bounded counters, and no writes to link metadata from the public side.
+3. **Built-in per-IP limiter** (Settings > Rate limiting): a fixed window on your persistent object cache, 60 clicks per minute per IP by default. IPv6 visitors are counted per /64 network (filter `octk_rate_limit_ipv6_prefix`), since one visitor can change address freely inside theirs. Use it as a second layer when you have Redis or Memcached; it fails open when the cache is unavailable, which is why it is not the first line.
+4. **Origin check (optional, since 1.4.0):** `add_filter( 'octk_check_origin', '__return_true' );` refuses clicks that a browser sends from a page on another site, before any counting and before the rate limiter. It uses the `Sec-Fetch-Site` and `Origin` headers: same-origin requests pass; same-site and cross-site requests pass only from an origin on the allowed list (your home and site URL; add a `www` alias or a separate front end with `octk_allowed_origins`); requests with neither header (non-browser clients) pass. It stops other people's pages inflating your counts through their visitors; it does not stop a script that forges headers, so it does not replace a rate limit. One case to know: an allowed alias that serves pages with `Referrer-Policy: no-referrer` sends `Origin: null` and is refused.
+5. **Always on:** token syntax validation, POST-only, cheap 4xx for unknown tokens, master switch (403s every beacon, including from cached pages), bounded counters, and no writes to link metadata from the public side.
 
 ## FAQ
 
@@ -223,7 +282,7 @@ Any link in post or page content whose host is not your site (including its www 
 Visitors and logged-in users whose role is not in the excluded-roles list (administrators and editors by default).
 
 **Is it GDPR friendly?**
-There are no cookies, no personal data and no per-visitor records, so no consent banner is needed for this plugin. Always check with your own adviser for your specific situation.
+There are no cookies, no personal data and no per-visitor records. With traffic sources off, nothing is read from or stored on the visitor's device. With them on, see [Traffic sources](#traffic-sources) for what each mode reads and stores. Always check with your own adviser for your specific situation.
 
 **Does it support multisite?**
 Not yet. Activation on a multisite network is refused.
@@ -254,10 +313,11 @@ npm install
 npx wp-env start                       # dev site on localhost:8888, tests on 8889
 docker run --rm -v "$PWD/tests":/app -w /app composer:2 install
 npx wp-env run tests-cli --env-cwd=octk-tests vendor/bin/phpunit
+npm run test:js                        # browser scripts (node --test + jsdom)
 npx wp-env run cli wp plugin check hopcount-click-tracking --categories=plugin_repo
 ```
 
-Layout: `hopcount-click-tracking/` is the plugin and the only folder that ships; `tests/` is the PHPUnit suite (runs inside the wp-env tests container); `wp-org-assets/` holds the WordPress.org banner, icon and screenshots (SVN `assets/`, not part of the plugin).
+Layout: `hopcount-click-tracking/` is the plugin and the only folder that ships; `tests/` is the PHPUnit suite (runs inside the wp-env tests container) and `tests/js/` the tests for the two browser scripts; `wp-org-assets/` holds the WordPress.org banner, icon and screenshots (SVN `assets/`, not part of the plugin).
 
 ## Releasing
 

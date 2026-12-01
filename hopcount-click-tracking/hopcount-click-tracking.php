@@ -3,7 +3,7 @@
  * Plugin Name: Hopcount Click Tracking
  * Plugin URI: https://github.com/idkfa2/hopcount-click-tracking
  * Description: Privacy-friendly outbound and affiliate click tracking. Server-side link pre-registration, token-only click endpoint, hourly aggregate counts, no cookies or per-click rows.
- * Version: 1.3.2
+ * Version: 1.4.0
  * Requires at least: 6.5
  * Requires PHP: 8.0
  * Author: aph5
@@ -17,12 +17,13 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'OCTK_VERSION', '1.3.2' );
+define( 'OCTK_VERSION', '1.4.0' );
 define( 'OCTK_PLUGIN_FILE', __FILE__ );
 define( 'OCTK_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 
 require OCTK_PLUGIN_DIR . 'includes/options.php';
 require OCTK_PLUGIN_DIR . 'includes/schema.php';
+require OCTK_PLUGIN_DIR . 'includes/sources.php';
 require OCTK_PLUGIN_DIR . 'includes/url.php';
 require OCTK_PLUGIN_DIR . 'includes/resolve.php';
 require OCTK_PLUGIN_DIR . 'includes/identity.php';
