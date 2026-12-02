@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 360" width="880" height="360" font-family="-apple-system,'Helvetica Neue',Inter,Arial,sans-serif">
+  <defs>
+    <marker id="ah" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#8fa6cf"/></marker>
+    <marker id="ab" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#1e4fb5"/></marker>
+  </defs>
+  <rect width="880" height="360" rx="18" fill="#f5f8fe"/>
+  <text x="40" y="44" font-size="17" font-weight="700" fill="#0f2a5c">Visitors arrive from...</text>
+
+  <!-- Sources -->
+  <g transform="translate(40,66)">
+    <rect width="200" height="56" rx="28" fill="#fff" stroke="#c9d6ee" stroke-width="2"/>
+    <circle cx="30" cy="28" r="10" fill="none" stroke="#2a7de1" stroke-width="3.5"/><path d="M37,35 l9,9" stroke="#2a7de1" stroke-width="4" stroke-linecap="round"/>
+    <text x="60" y="34" font-size="16" fill="#0f2a5c">Google search</text>
+  </g>
+  <g transform="translate(40,146)">
+    <rect width="200" height="56" rx="28" fill="#fff" stroke="#c9d6ee" stroke-width="2"/>
+    <path d="M18,22 h8 l16,-9 v30 l-16,-9 h-8 z" fill="#f08c2e"/><path d="M24,35 l3,9 h5 l-3,-9" fill="#f08c2e"/>
+    <text x="60" y="34" font-size="16" fill="#0f2a5c">Your ad</text>
+  </g>
+  <g transform="translate(40,226)">
+    <rect width="200" height="56" rx="28" fill="#fff" stroke="#c9d6ee" stroke-width="2"/>
+    <rect x="16" y="16" width="30" height="22" rx="3" fill="#fff" stroke="#2ea44f" stroke-width="3"/><path d="M17,18 l14,11 l14,-11" fill="none" stroke="#2ea44f" stroke-width="3"/>
+    <text x="60" y="34" font-size="16" fill="#0f2a5c">Your newsletter</text>
+  </g>
+
+  <path d="M248,94 C290,94 300,170 335,176" fill="none" stroke="#8fa6cf" stroke-width="2.5" marker-end="url(#ah)"/>
+  <path d="M248,174 L335,174" fill="none" stroke="#8fa6cf" stroke-width="2.5" marker-end="url(#ah)"/>
+  <path d="M248,254 C290,254 300,182 335,176" fill="none" stroke="#8fa6cf" stroke-width="2.5" marker-end="url(#ah)"/>
+
+  <!-- Post -->
+  <g transform="translate(345,110)">
+    <rect width="190" height="132" rx="12" fill="#fff" stroke="#c9d6ee" stroke-width="2"/>
+    <text x="18" y="34" font-size="16" font-weight="700" fill="#0f2a5c">Your post</text>
+    <rect x="18" y="48" width="150" height="8" rx="4" fill="#dde4f0"/>
+    <rect x="18" y="66" width="130" height="8" rx="4" fill="#dde4f0"/>
+    <rect x="18" y="86" width="140" height="26" rx="6" fill="#e3ecff"/>
+    <text x="28" y="104" font-size="13" fill="#1e4fb5" text-decoration="underline">Affiliate link</text>
+    <path d="M138,96 v16 l4,-4 l3,8 l4,-2 l-3,-8 h5 z" fill="#0f2a5c" stroke="#fff" stroke-width="1.5" stroke-linejoin="round"/>
+  </g>
+  <text x="440" y="270" text-anchor="middle" font-size="14" fill="#0f2a5c">...and click a link</text>
+
+  <path d="M545,176 L590,176" fill="none" stroke="#1e4fb5" stroke-width="3" marker-end="url(#ab)"/>
+
+  <!-- Report split -->
+  <g transform="translate(600,70)">
+    <rect width="250" height="220" rx="12" fill="#0f2a5c"/>
+    <text x="20" y="32" font-size="15" font-weight="700" fill="#fff">Traffic sources report</text>
+    <text x="20" y="52" font-size="12" fill="#8fa6cf">clicks on "Affiliate link"</text>
+    <text x="20" y="84" font-size="13" fill="#c9d6ee">Organic search</text>
+    <rect x="20" y="92" width="160" height="10" rx="5" fill="#2a7de1"/><text x="192" y="102" font-size="13" font-weight="700" fill="#fff">96</text>
+    <text x="20" y="124" font-size="13" fill="#c9d6ee">Paid: gear-guide</text>
+    <rect x="20" y="132" width="70" height="10" rx="5" fill="#f08c2e"/><text x="102" y="142" font-size="13" font-weight="700" fill="#fff">41</text>
+    <text x="20" y="164" font-size="13" fill="#c9d6ee">Email</text>
+    <rect x="20" y="172" width="36" height="10" rx="5" fill="#2ea44f"/><text x="68" y="182" font-size="13" font-weight="700" fill="#fff">22</text>
+    <text x="20" y="206" font-size="11" fill="#8fa6cf">plus "Unattributed" for everything else</text>
+  </g>
+  <text x="440" y="326" text-anchor="middle" font-size="15" font-weight="600" fill="#0f2a5c">See where your clicks come from, not just how many</text>
+</svg>

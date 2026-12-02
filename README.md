@@ -4,72 +4,116 @@
 
 <p align="center">
   <a href="https://github.com/idkfa2/hopcount-click-tracking/releases/latest"><img alt="Release" src="https://img.shields.io/github/v/release/idkfa2/hopcount-click-tracking?label=release&color=1e4fb5"></a>
-  <img alt="WordPress 6.5+" src="https://img.shields.io/badge/WordPress-6.5%2B-21759b?logo=wordpress&logoColor=white">
-  <img alt="PHP 8.0+" src="https://img.shields.io/badge/PHP-8.0%2B-777bb4?logo=php&logoColor=white">
-  <img alt="Tests" src="https://img.shields.io/badge/tests-141%20passing-2ea44f">
+  <a href="https://wordpress.org/plugins/hopcount-click-tracking/"><img alt="WordPress 6.5+" src="https://img.shields.io/badge/WordPress-6.5%2B-21759b?logo=wordpress&logoColor=white"></a>
   <a href="LICENSE"><img alt="License" src="https://img.shields.io/badge/license-GPL--2.0--or--later-blue"></a>
 </p>
 
-<p align="center">
-  Counts clicks on outbound and affiliate links in WordPress.<br>
-  No redirects, no cookies, no per-click rows, no personal data. Works behind full-page caches.
-</p>
+<h3 align="center">Find out which of your recommendations people actually click.</h3>
 
 ---
 
-**Hopcount Click Tracking** records how often visitors click the outbound and affiliate links in your posts and pages and shows the totals in wp-admin. Links keep their real `href` (no cloaking or redirects, which search engines and affiliate programme terms both prefer), and the only thing stored is an hourly count per link.
+You write the reviews, the gear lists and the how-to guides, and you link to the products you recommend. But which of those links do readers actually click? Which posts send people to the shop, and which ones do they read and leave?
 
-## Contents
+**Hopcount Click Tracking** answers that inside your WordPress dashboard. Your links stay exactly as you wrote them: no redirects, no cookies, and nothing about who clicked. Hopcount simply counts how often each link is clicked.
 
-- [Why this plugin](#why-this-plugin)
-- [Screenshots](#screenshots)
-- [How it works](#how-it-works)
-- [Requirements](#requirements)
-- [Installation](#installation)
-- [Admin screens](#admin-screens)
-- [Settings](#settings)
-- [Filters](#filters)
-- [Data model and privacy](#data-model-and-privacy)
-- [Traffic sources](#traffic-sources)
-- [Abuse protection](#abuse-protection)
-- [FAQ](#faq)
-- [Upgrading from the pre-1.0 release](#upgrading-from-the-pre-10-release)
-- [Development](#development)
-- [Releasing](#releasing)
-- [License](#license)
+![How a click is counted: the visitor goes straight to the shop, and your dashboard adds one to that link's count](docs/how-a-click-is-counted.svg)
 
-## Why this plugin
+**On this page:** [What you get](#what-you-get) · [How it's different](#how-its-different) · [Getting started](#getting-started) · [Where did the clicks come from?](#where-did-the-clicks-come-from) · [Privacy](#privacy-in-plain-words) · [Questions](#common-questions) · [Reference](#reference)
 
-Most link-tracking plugins are redirectors: every click goes through your server, and every click becomes a database row. This plugin takes the opposite approach.
+## What you get
 
-| | Hopcount Click Tracking | Redirect / cloaking plugins |
+- **Your most-clicked links**, for the last week, month or quarter, or any dates you choose.
+- **Your best-performing posts**: see which articles send the most readers on to a shop.
+- **Readable names** for links, so a long affiliate URL shows up as "Trail running shoes".
+- **A spreadsheet download** of anything in the report.
+- **Where the clicks came from** (optional): Google, your ads, your newsletter, social media.
+
+![The click report: every clicked link for the last 30 days, with totals at the top](wp-org-assets/screenshot-1.png)
+
+## How it's different
+
+Most click-tracking plugins send every click through your own site first and keep a record of each visitor. Hopcount doesn't.
+
+| | Hopcount | Typical click-tracking plugins |
 |---|---|---|
-| Link `href` | Unchanged, real destination | Rewritten to `/go/...` on your site |
-| Per-click storage | None, hourly aggregates only | One row per click, often with IP and user agent |
-| Personal data | None | Usually IP, user agent, referrer |
-| Cost on cached page views | Zero PHP, zero queries | Redirect hits PHP on every click |
-| Frontend payload | About 1.1 KB gzipped (plus about 2.6 KB when traffic sources are on) | Varies |
-| Affiliate programme terms | Real destination in the link | Cloaked links are disallowed by some programmes |
+| Your links | Stay exactly as you wrote them | Rewritten to go through your site first |
+| Your visitors | Nothing personal kept, no cookies | Often their IP address and browser |
+| Your site's speed | One tiny script, cached pages stay cached | Every click waits for your server |
+| Affiliate programmes | The real link, as programmes prefer | Some programmes don't allow disguised links |
 
-With traffic sources off (the default on existing sites), there is nothing to anonymise and nothing to add to a privacy policy beyond "aggregate click counts are kept". With them on, see [Traffic sources](#traffic-sources).
+Already using disguised links like `/go/product` from another plugin? Hopcount follows them and counts each one under the shop it really leads to.
 
-The plugin is listed in the [WordPress.org plugin directory](https://wordpress.org/plugins/hopcount-click-tracking/); install it from there or from a [release zip](#installation).
+## Getting started
 
-## Screenshots
+1. In your WordPress admin go to **Plugins > Add New**, search for **Hopcount Click Tracking**, then install and activate it.
+2. If you use a caching plugin (WP Rocket, WP Super Cache and so on) or Cloudflare, clear the cache once.
+3. That's it. Clicks start arriving with your next visitors, and your dashboard shows the top links at a glance.
 
-**Report**: date range, host filter, search, grouping, summary cards and the sortable link table.
+<p align="center"><img src="docs/dashboard-widget@2x.png" alt="Dashboard widget showing the top links of the last 7 days" width="440"></p>
 
-![Report screen](wp-org-assets/screenshot-1.png)
+**Testing it yourself?** Clicks from administrators and editors aren't counted, so your own clicks won't show up. Try a private browser window instead.
 
-| Labels | Settings |
-|---|---|
-| ![Labels](wp-org-assets/screenshot-2.png) | ![Settings](wp-org-assets/screenshot-3.png) |
+## Where did the clicks come from?
 
-| Status | Dashboard widget |
-|---|---|
-| ![Status](wp-org-assets/screenshot-4.png) | <img src="wp-org-assets/screenshot-5.png" alt="Dashboard widget" width="420"> |
+Turn on **Traffic sources** under **Click Tracking > Settings** and the report gets a second tab. It splits each link's clicks by how the reader reached your site: a search engine, a paid ad, an email, social media or another website.
 
-## How it works
+![Visitors arrive from Google search, your ad or your newsletter, click a link in your post, and the Traffic sources report splits the clicks by where they came from](docs/where-clicks-come-from.svg)
+
+**Which setting should I choose?**
+
+| Choose | If you want | What it stores in the reader's browser |
+|---|---|---|
+| **Landing page only** | The source of clicks on the page people arrived on | Nothing |
+| **Whole visit** | The source to follow readers to other pages too, for 30 minutes | A short note for ad and email visits, gone when the tab closes |
+
+**Telling your ads and emails apart.** Add a short code to the link in each ad or email, for example `?utm_campaign=gear-guide`, and add `gear-guide` to the **Campaigns** list in Settings. Clicks from those readers show up as **Paid: gear-guide**.
+
+![The Traffic sources tab: one link's clicks split into organic search, paid campaigns, email and unattributed](wp-org-assets/screenshot-2.png)
+
+If you use a cookie banner, Hopcount can wait for consent first. In the UK and EU, "Whole visit" usually needs it. The details are in [Traffic sources in detail](#traffic-sources-in-detail).
+
+## Privacy in plain words
+
+- No cookies, no names, no email addresses, no IP addresses, no record of individual readers.
+- Hopcount keeps a count per link per hour. With traffic sources on, it also keeps which kind of visit the clicks came from.
+- It suggests wording for your privacy policy under **Settings > Privacy > Policy Guide**.
+- Uninstalling keeps your numbers unless you tick the box to delete them.
+
+## Common questions
+
+**Will it slow down my site?**
+No. It adds one small script to posts and pages, and cached pages stay cached.
+
+**Does it change my links?**
+No. Readers go straight to the link you wrote.
+
+**Does it work with WP Rocket, Cloudflare and other caching?**
+Yes, with no setup. Clear the cache once after installing.
+
+**Are links in menus, sidebars or footers counted?**
+No, only links inside your posts and pages.
+
+**Can my authors or editors see the report?**
+By default only administrators can. One line of code opens it to other roles; see [Filters and actions](#filters-and-actions).
+
+**Can someone fake clicks?**
+Any click counter can be sent fake clicks. Hopcount stores nothing personal, so the worst case is inflated numbers. If your host or Cloudflare offers a rate limit, it's worth adding one; see [Abuse protection](#abuse-protection).
+
+**Is it GDPR friendly?**
+With traffic sources off, nothing is read from or stored on the reader's device and no personal data is kept. With them on, see [Where did the clicks come from?](#where-did-the-clicks-come-from) Check with your own adviser for your situation.
+
+**Does it work on multisite?**
+Not yet.
+
+---
+
+**That's everything you need to use Hopcount.** [Get it from WordPress.org](https://wordpress.org/plugins/hopcount-click-tracking/) or download the [latest release](https://github.com/idkfa2/hopcount-click-tracking/releases/latest). The rest of this page is for developers and the curious.
+
+## Reference
+
+[How it works](#how-it-works) · [Admin screens](#admin-screens) · [Settings](#settings) · [Filters and actions](#filters-and-actions) · [Data model](#data-model) · [Traffic sources in detail](#traffic-sources-in-detail) · [Abuse protection](#abuse-protection) · [Requirements](#requirements) · [Other ways to install](#other-ways-to-install) · [Upgrading from 1.0.x](#upgrading-from-10x) · [Upgrading from the pre-1.0 release](#upgrading-from-the-pre-10-release) · [Development](#development) · [Releasing](#releasing) · [License](#license)
+
+### How it works
 
 1. **Annotate at render time.** When a single post or page renders, a content filter (priority 50, filterable) adds a server-generated `data-octk-token` to every eligible outbound link. Ordinary links to your own site (and any hosts you list as internal) are skipped; cloaked same-site links that redirect off-site are resolved and tracked under their destination (see [Cloaked links](#cloaked-links)). Classic editor, Gutenberg, custom HTML and shortcode-emitted links are all covered. Failures never break rendering.
 2. **Beacon on activation.** A small deferred listener (about 1.1 KB gzipped) watches for click and auxclick (keyboard activation of a link fires a native click event, so it is covered too) and sends `navigator.sendBeacon` (fetch keepalive fallback) to `POST /wp-json/octk/v1/click`.
@@ -77,7 +121,7 @@ The plugin is listed in the [WordPress.org plugin directory](https://wordpress.o
 
 Because tokens live in the rendered HTML, cached pages keep tracking without touching the database. WP Rocket, WP Super Cache, W3 Total Cache, Cloudflare APO and similar all work with no special configuration.
 
-### Cloaked links
+#### Cloaked links
 
 Many sites write affiliate links as `/go/product`, `/recommends/product` or a bare `/product-name` and let Redirection, Pretty Links, ThirstyAffiliates, an nginx rule or an htaccess rule send the visitor on to the merchant. Such a link looks internal, so before 1.2.0 it was never tracked. Since 1.2.0 the plugin does not read any redirect plugin's rule table; it asks the site itself:
 
@@ -106,34 +150,7 @@ add_filter( 'octk_pre_resolve_same_site', function ( $pre, string $url ) {
 
 Best-effort: the probe is an anonymous server-side `HEAD`, so redirects that depend on cookies, geography or method are not seen, and rules applied at a CDN are invisible unless answered through the filter above.
 
-## Requirements
-
-- WordPress 6.5 or newer, single site (multisite is refused at activation)
-- PHP 8.0 or newer
-- Optional: a persistent object cache (for example Redis) if you enable the built-in rate limiter
-
-## Installation
-
-**From WordPress.org**
-
-1. In wp-admin go to **Plugins > Add New** and search for "Hopcount Click Tracking".
-2. Install and activate.
-
-**From a release zip**
-
-1. Download `hopcount-click-tracking-x.y.z.zip` from the [latest release](https://github.com/idkfa2/hopcount-click-tracking/releases/latest).
-2. In wp-admin go to **Plugins > Add New > Upload Plugin**, upload the zip and activate.
-
-**From source**
-
-1. Copy the `hopcount-click-tracking/` folder into `wp-content/plugins/`.
-2. Activate **Hopcount Click Tracking**.
-
-Tables and the daily retention cron are created on activation; schema migrations run automatically on load. Visit **Click Tracking > Settings** to review the defaults.
-
-Links are registered the first time a post renders uncached, so if you run a page cache, purge it once after activation to pick up existing content.
-
-## Admin screens
+### Admin screens
 
 - **Report**: date presets or a custom range, host filter, one search box (All: each word in the source title, destination URL or label; or narrowed to Source content or Destination; pasted URLs match), group by link or by page, summary stat cards, sortable table, per-post "See all links" pin, CSV export (with spreadsheet formula-injection guard).
 - **Labels**: manual labels per destination URL, overriding the auto-captured anchor text.
@@ -142,21 +159,25 @@ Links are registered the first time a post renders uncached, so if you run a pag
 - **Status** (administrators): schema version, cron and limiter health, traffic-source mode, failure counters, environment.
 - **Dashboard widget**: top links for Today / Yesterday / 7 / 30 / 90 days, per-user period preference, 5-minute cache.
 
-## Settings
+| Labels | Settings | Status |
+|---|---|---|
+| ![Labels](wp-org-assets/screenshot-4.png) | ![Settings](wp-org-assets/screenshot-5.png) | ![Status](wp-org-assets/screenshot-6.png) |
+
+### Settings
 
 | Option | Default | Notes |
 |---|---|---|
 | Outbound click tracking | on | Master switch. When off, no links are annotated, the listener is not loaded and the endpoint returns 403 (including beacons from cached pages). |
 | Excluded roles | administrator, editor | Logged-in users with these roles are never tracked and do not receive the listener. |
-| Record the source of clicks | off on existing sites, Landing page only on new installs | Off, Landing page only, or Whole visit. See [Traffic sources](#traffic-sources). |
+| Record the source of clicks | off on existing sites, Landing page only on new installs | Off, Landing page only, or Whole visit. See [Traffic sources](#traffic-sources-in-detail). |
 | Campaign parameter | `utm_campaign` | URL parameter that carries a campaign code. |
 | Campaigns | (empty) | One per line, `code = channel` (paid if the channel is left out). Up to 25; codes are lowercase `a-z 0-9 - _`, 40 characters at most. Only listed codes are ever recorded. |
-| Internal hosts | (empty) | Extra hostnames treated as internal, one per line. Your own site host and its www/non-www alias are always internal. |
-| Keep hourly counts for | 24 months | 1 to 120. A daily cron prunes older aggregate rows. |
+| Additional internal hosts | (empty) | Extra hostnames treated as internal, one per line. Your own site host and its www/non-www alias are always internal. |
+| Keep hourly counts for | 24 months | 1 to 120. A daily cron prunes older rows from both hourly tables (traffic-source rows first). |
 | Rate limiting | off | Per-IP fixed window on the persistent object cache; 60 clicks/minute by default. Fails open when the cache is unavailable. |
 | On uninstall | keep data | Opt in to drop the tables and options when the plugin is deleted. |
 
-## Filters
+### Filters and actions
 
 | Filter | Default | Purpose |
 |---|---|---|
@@ -174,7 +195,7 @@ Links are registered the first time a post renders uncached, so if you run a pag
 | `octk_resolve_daily_cap` | `10000` | Maximum probe requests per UTC day. |
 | `octk_resolve_probe_origin` | `null` | Explicit origin route `array( 'scheme' => 'http', 'host' => '10.0.0.5', 'port' => 80 )`, tried first. |
 | `octk_resolve_probe_sslverify` | `true` | Verify the origin certificate on `https` origin candidates. |
-| `octk_sources_hook` | `false` | Return true when your site code provides `window.octkSource` (see [Traffic sources](#traffic-sources)). |
+| `octk_sources_hook` | `false` | Return true when your site code provides `window.octkSource` (see [Traffic sources](#traffic-sources-in-detail)). |
 | `octk_sources_consent_category` | `statistics` | WP Consent API category checked before a source is used. |
 | `octk_sources_consent_expected` | WP Consent API active | Return true when a consent tool will define `window.octkConsent()`: until its script has loaded, consent counts as pending instead of granted. |
 | `octk_check_origin` | `false` | Refuse clicks sent from pages on other sites (see [Abuse protection](#abuse-protection)). |
@@ -196,7 +217,7 @@ add_filter( 'octk_report_capability', fn() => 'edit_published_posts' );
 add_filter( 'octk_label_capability', fn() => 'edit_published_posts' );
 ```
 
-## Data model and privacy
+### Data model
 
 Six tables under your database prefix:
 
@@ -211,7 +232,7 @@ Six tables under your database prefix:
 
 No IP addresses, user agents, referrer URLs, user IDs or cookies are stored. The optional rate limiter keeps a short-lived counter (about two minutes) per IPv4 address or IPv6 /64 network in your object cache only and never writes it to the database. Uninstall keeps your data unless you opt in to deletion.
 
-## Traffic sources
+### Traffic sources in detail
 
 Since 1.4.0 the plugin can record which kind of visit a click came from. The existing hourly counter is written exactly as before; when the visit's source is known, a second hourly total is kept per link, channel, campaign and entry page. Clicks without a known source are "unattributed", and attributed plus unattributed always equals the click report's total.
 
@@ -225,7 +246,7 @@ Since 1.4.0 the plugin can record which kind of visit a click came from. The exi
 
 1. A listed campaign code in the configured parameter (compared in lowercase). Its channel comes from your list.
 2. `gclid`, `gbraid`, `wbraid`, `msclkid`, or `utm_medium` of `cpc`, `ppc` or `paid`: paid. `utm_medium` of `email` or `newsletter`: email.
-3. The referrer: a search engine is organic search, a social site (or `fbclid`) is social, any other external site is referral. Your own site, its `www` form and the hosts under Settings > Internal hosts are not external.
+3. The referrer: a search engine is organic search, a social site (or `fbclid`) is social, any other external site is referral. Your own site, its `www` form and the hosts under Settings > Additional internal hosts are not external.
 
 Only codes on your list are ever put in the request or stored. The server applies the current settings to every click, so pages cached before a settings change cannot record something the settings no longer allow; clear your page cache after a change so pages pick up the new settings.
 
@@ -252,7 +273,7 @@ With the filter on, your script owns storage and expiry and the plugin never rea
 
 **Delayed JavaScript.** The plugin's scripts are excluded from WP Rocket's "Delay JavaScript execution" automatically. In other optimisers, exclude `hopcount-click-tracking/js/` and the inline script containing `octkConfig`.
 
-## Abuse protection
+### Abuse protection
 
 The endpoint is public by design (it has to work from cached pages), so anyone can POST to it. The worst a flood can do is inflate counts for links whose tokens the attacker has seen; nothing is stored per request and unknown tokens are rejected with a cheap 4xx. Still, put a limit in front of it. Layers, outermost first:
 
@@ -267,31 +288,38 @@ The endpoint is public by design (it has to work from cached pages), so anyone c
 4. **Origin check (optional, since 1.4.0):** `add_filter( 'octk_check_origin', '__return_true' );` refuses clicks that a browser sends from a page on another site, before any counting and before the rate limiter. It uses the `Sec-Fetch-Site` and `Origin` headers: same-origin requests pass; same-site and cross-site requests pass only from an origin on the allowed list (your home and site URL; add a `www` alias or a separate front end with `octk_allowed_origins`); requests with neither header (non-browser clients) pass. It stops other people's pages inflating your counts through their visitors; it does not stop a script that forges headers, so it does not replace a rate limit. One case to know: an allowed alias that serves pages with `Referrer-Policy: no-referrer` sends `Origin: null` and is refused.
 5. **Always on:** token syntax validation, POST-only, cheap 4xx for unknown tokens, master switch (403s every beacon, including from cached pages), bounded counters, and no writes to link metadata from the public side.
 
-## FAQ
+### Requirements
 
-**Does it change my links or redirect visitors?**
-No. Links keep their original `href`; the plugin only adds a data attribute at render time.
+- WordPress 6.5 or newer, single site (multisite is refused at activation)
+- PHP 8.0 or newer
+- Optional: a persistent object cache (for example Redis) if you enable the built-in rate limiter
 
-**Are cloaked links like `/go/product` counted?**
-Yes, since 1.2.0, under their real destination. See [Cloaked links](#cloaked-links).
+### Other ways to install
 
-**What counts as an outbound link?**
-Any link in post or page content whose host is not your site (including its www and non-www forms) and not in your internal-hosts list. Links elsewhere in the theme (menus, widgets, footers) are not tracked.
+**From WordPress.org**
 
-**Which users are tracked?**
-Visitors and logged-in users whose role is not in the excluded-roles list (administrators and editors by default).
+1. In wp-admin go to **Plugins > Add New** and search for "Hopcount Click Tracking".
+2. Install and activate.
 
-**Is it GDPR friendly?**
-There are no cookies, no personal data and no per-visitor records. With traffic sources off, nothing is read from or stored on the visitor's device. With them on, see [Traffic sources](#traffic-sources) for what each mode reads and stores. Always check with your own adviser for your specific situation.
+**From a release zip**
 
-**Does it support multisite?**
-Not yet. Activation on a multisite network is refused.
+1. Download `hopcount-click-tracking-x.y.z.zip` from the [latest release](https://github.com/idkfa2/hopcount-click-tracking/releases/latest).
+2. In wp-admin go to **Plugins > Add New > Upload Plugin**, upload the zip and activate.
 
-## Upgrading from 1.0.x
+**From source**
+
+1. Copy the `hopcount-click-tracking/` folder into `wp-content/plugins/`.
+2. Activate **Hopcount Click Tracking**.
+
+Tables and the daily retention cron are created on activation; schema migrations run automatically on load. Visit **Click Tracking > Settings** to review the defaults.
+
+Links are registered the first time a post renders uncached, so if you run a page cache, purge it once after activation to pick up existing content.
+
+### Upgrading from 1.0.x
 
 Version 1.1.0 changed only the plugin name and folder: `outbound-click-tracking` became `hopcount-click-tracking`. Nothing in the code prefix, hooks, tables, options or REST route changed, so no data migration runs. Deactivate the old folder, upload the new one, activate it, and delete the old folder. Settings, labels and click counts are all preserved.
 
-## Upgrading from the pre-1.0 release
+### Upgrading from the pre-1.0 release
 
 Version 1.0.0 renamed the plugin (slug, prefix, hooks and REST route) to `octk_`. Existing data is adopted automatically on the first load: tables, options, the retention cron, transients and the dashboard widget preference are renamed in place. Nothing is copied and nothing is deleted.
 
@@ -304,7 +332,7 @@ Version 1.0.0 renamed the plugin (slug, prefix, hooks and REST route) to `octk_`
 
 If the migration finds a problem it shows an admin notice with the reason and retries on every page load; tracking and reports stay paused until it completes.
 
-## Development
+### Development
 
 Requires Docker and Node 20 (`.nvmrc`).
 
@@ -319,7 +347,7 @@ npx wp-env run cli wp plugin check hopcount-click-tracking --categories=plugin_r
 
 Layout: `hopcount-click-tracking/` is the plugin and the only folder that ships; `tests/` is the PHPUnit suite (runs inside the wp-env tests container) and `tests/js/` the tests for the two browser scripts; `wp-org-assets/` holds the WordPress.org banner, icon and screenshots (SVN `assets/`, not part of the plugin).
 
-## Releasing
+### Releasing
 
 Tag `vX.Y.Z` and build the distributable zip from the tag:
 
@@ -331,6 +359,7 @@ git archive --format=zip --prefix=hopcount-click-tracking/ \
 
 The zip contains a single `hopcount-click-tracking/` root with `hopcount-click-tracking.php` and `readme.txt` directly inside it (dot-files are excluded via `export-ignore`). Attach it to the GitHub release.
 
-## License
+### License
 
 GPL-2.0-or-later. See [LICENSE](LICENSE).
+

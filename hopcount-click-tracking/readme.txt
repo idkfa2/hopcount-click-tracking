@@ -138,11 +138,12 @@ Data is kept by default. Tick the option on the Settings screen if you want the 
 
 == Screenshots ==
 
-1. Report: date range, host filter, search, summary cards and the sortable link table.
-2. Labels: manual names for destination URLs.
-3. Settings: master switch, excluded roles, traffic sources, internal hosts, retention, rate limiting and uninstall behaviour.
-4. Status: schema, cron and limiter health.
-5. Dashboard widget with the top links for the selected period.
+1. Report: the most-clicked links for the chosen period, with totals at the top.
+2. Traffic sources: one link's clicks split by search, paid campaigns, email and unattributed visits.
+3. Dashboard widget with the top links for the selected period.
+4. Labels: readable names for destination URLs.
+5. Settings: tracking, traffic sources, internal hosts, retention, rate limiting and uninstall behaviour.
+6. Status: schema, cron, limiter and traffic-source health, plus failure counters.
 
 == Changelog ==
 
