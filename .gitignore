@@ -20,3 +20,20 @@ ui-screenshots/
 
 # Editor workspace files
 *.code-workspace
+
+# --- standard block (workspace sync, 2026-12-04): lines not already above ---
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+secrets*
+.venv*/
+venv/
+*.mp4
+*.webm
+*.mov
+*.mp3
+*.wav
+*.tar
+*.tar.*
